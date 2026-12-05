@@ -1,0 +1,3 @@
+# Routes
+GET /: landing. GET /pricing: landing scrolled to pricing. GET /login: account availability screen, configured sign-in link /api/auth/login. GET /app: existing editor. /?studioCheckout=returned|cancelled remains editor plus wallet for existing payment links. /app?account=open opens wallet; auth callback retains / and signed-in landing account navigation.
+Existing GET /api/credits/status used without cached credentials. Protected GET /api/credits/packages fetched only when signed in. Checkout remains through original wallet and server validation. No fictional pricing or public admin data.

@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Chakra Petch', sans-serif;
+    --font-sans: 'Plus Jakarta Sans', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #0B0D11;
+    color: #F1F5F9;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom subtle scrollbars for dock panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0F1218;
+}
+::-webkit-scrollbar-thumb {
+  background: #262C3A;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3B4458;
+}
+
+/* Blender-style splitters: normal document flow keeps neighboring editors aligned. */
+.workspace-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: var(--panel-width);
+  max-width: var(--workspace-side-limit);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.workspace-panel > aside { width: 100%; min-width: 0; flex: 1; min-height: 0; }
+.panel-resize-handle {
+  position: relative;
+  flex-shrink: 0;
+  z-index: 35;
+  background: #181818;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.panel-resize-handle::after {
+  content: '';
+  position: absolute;
+  background: #555;
+  border-radius: 2px;
+}
+.panel-resize-x { width: 6px; cursor: col-resize; }
+.panel-resize-y { height: 6px; width: 100%; cursor: row-resize; }
+.panel-resize-x::after { width: 2px; height: 24px; left: 2px; top: calc(50% - 12px); }
+.panel-resize-y::after { height: 2px; width: 24px; top: 2px; left: calc(50% - 12px); }
+.panel-resize-handle:hover, .panel-resize-handle:focus-visible, .panel-resize-handle.is-dragging { background: #4772B3; }
+.panel-resize-handle:hover::after, .panel-resize-handle:focus-visible::after, .panel-resize-handle.is-dragging::after { background: #ccc; }
+.panel-edge-left, .panel-edge-right, .panel-edge-bottom { position: absolute; }
+.panel-edge-left { left: 0; top: 0; height: 100%; }
+.panel-edge-right { right: 0; top: 0; height: 100%; }
+.panel-edge-bottom { bottom: 0; left: 0; }
+.resizable-section { min-width: 0; }
+@media (max-width: 767px) {
+  .workspace-panel { width: 100%; max-width: none; height: var(--panel-height); max-height: var(--workspace-side-limit); }
+}
+
+/* Custom studio styling for any fallback native range inputs outside landing & StudioSlider */
+input[type="range"]:not(.studio-slider-input):not(.skytool-landing input) {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: #17181c;
+  border: 1px solid #30343d;
+  outline: none;
+}
+input[type="range"]:not(.studio-slider-input):not(.skytool-landing input)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #5c89d1;
+  border: 1.5px solid #e2e8f0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+input[type="range"]:not(.studio-slider-input):not(.skytool-landing input)::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  background: #ff8800;
+}
+input[type="range"]:not(.studio-slider-input):not(.skytool-landing input)::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #5c89d1;
+  border: 1.5px solid #e2e8f0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}

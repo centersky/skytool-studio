@@ -1,0 +1,2 @@
+# Model/contract
+ReflectiveDraft: exact texture name, original width/height, grayscale Uint8Array, eligible part IDs with explicit UV0/UV1, intensity 0..8, RGB color, lamp power 0..50, azimuth -180..180, elevation 0..70, distance 2..15, paint/erase/radius. Bound masks <=16M pixels; never resize a larger original silently. Pointer hits carry UV and target identity; source asset changes clear drafts. Export PNG plus JSON report containing actual shader/sampler/channel/availability and nativeExportAvailable:false. Native files are never in the mask archive.

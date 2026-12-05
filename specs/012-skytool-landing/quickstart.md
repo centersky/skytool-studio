@@ -1,0 +1,2 @@
+# Validation
+Run npm run dev; open / then /app. Compare artwork using mouse/touch/Arrow keys. Inspect /pricing and /login with billing disabled and fixture enabled/error statuses. Resize to 375, 768, 1440; inspect no overflow and reduced motion. Run npm run lint, npm test, npm run test:api, npm run verify:landing, npm run verify:studio-shell. Capture script accepts local YFT/YTD paths; never package originals.

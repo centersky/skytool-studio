@@ -1,0 +1,11 @@
+{
+  "captured": "2026-10-30",
+  "application": "Actual Skytool development editor",
+  "sourceHashes": [
+    "e5109fbd375068673912dbdda94e52c8c7ec1454c60e3d10050c08f3e10e9d98",
+    "3ee33bdbb7d85216e9ef2d97da5149d9b6213ce7f335f1b1a31429405bc68a03"
+  ],
+  "comparison": "Identical Photoshoot camera; diffuse artwork maps disabled on actual isLiveryPaint materials in before frame. Original geometry retained. Imported authored artwork, not generated livery.",
+  "neutralPaintMeshes": 20,
+  "originalFilesUnchanged": true
+}

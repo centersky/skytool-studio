@@ -1,0 +1,2 @@
+# UI state
+StudioWorkspaceId = model,livery,uv,materials,lights,photoshoot. Registry maps label, legacy ID, allowed property tabs and default interaction. Per-workspace view snapshots store UI-only interaction/gizmo/active tool/property context. Shared App scene, UV draft/selection, materials/layers/history, original assets and billing state remain unchanged. Existing layout storage keys are reused. Hidden mounted panels retain their local state.

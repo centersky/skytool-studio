@@ -1,0 +1,11 @@
+{
+  "version": "1.2.3",
+  "repository": "https://github.com/github/spec-kit",
+  "release": "https://github.com/github/spec-kit/releases/tag/v1.2.3",
+  "sourceArchive": "https://codeload.github.com/github/spec-kit/zip/refs/tags/v1.2.3",
+  "package": "specify-cli",
+  "integration": "codex",
+  "script": "ps",
+  "extensions": ["bug"],
+  "adopted": "2026-10-24"
+}

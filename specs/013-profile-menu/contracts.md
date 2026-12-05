@@ -1,0 +1,2 @@
+# Contract
+Existing status, wallet, history and POST logout endpoints unchanged. Authenticated /api/credits/projects: GET list; PUT /:uuid?name=... with application/zip and If-Match version (0 creates); GET /:uuid returns archive and X-Project-Version; DELETE /:uuid requires matching version. Owner filters on every operation, origin guard on mutations. 128 MiB ZIP / 256 MiB expanded, 50 projects and 1 GiB account quota. New schema is installed by existing credits:migrate. No subscription service fabricated.

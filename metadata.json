@@ -1,0 +1,6 @@
+{
+  "name": "Los Santos Customs 3D Studio — YFT & YTD Vehicle Modeler",
+  "description": "Real-time online 3D vehicle modeling, UV mapping, RAGE shader material editing, and GTA V (.yft / .ytd / .glb / .obj) modding studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

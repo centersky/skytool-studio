@@ -1,0 +1,1661 @@
+{
+  "createdAt": "2026-10-26T23:05:03.347Z",
+  "format": "portable_project_source",
+  "files": [
+    {
+      "path": ".agents/skills/speckit-analyze/SKILL.md",
+      "bytes": 12035,
+      "sha256": "fad1c37a451e017995b15fc3eefe243274642fbb3ff7c8a5ab021908df71aa93"
+    },
+    {
+      "path": ".agents/skills/speckit-bug-assess/SKILL.md",
+      "bytes": 15154,
+      "sha256": "ca1d594cd339df59a8e6860773c02605e0a33000dba48380df31ae571589c987"
+    },
+    {
+      "path": ".agents/skills/speckit-bug-fix/SKILL.md",
+      "bytes": 10031,
+      "sha256": "1784dcb754f296f3c8cfc19c76d1ace60c0b7643528de566ec1140ef687b7ad8"
+    },
+    {
+      "path": ".agents/skills/speckit-bug-test/SKILL.md",
+      "bytes": 10253,
+      "sha256": "8113a6ad5a582d500d48eca95caae6e93dfa97e1544e6f13d108eb58bca45156"
+    },
+    {
+      "path": ".agents/skills/speckit-checklist/SKILL.md",
+      "bytes": 22657,
+      "sha256": "5c1dce9333a2b733422e2dc75de7fc4d63ba91a460833d14ef3966a672328b9d"
+    },
+    {
+      "path": ".agents/skills/speckit-clarify/SKILL.md",
+      "bytes": 19707,
+      "sha256": "1e9de2b2a673c923f7ca650fc40e4d5f24654163c577e0f1ceb70edfaa08114b"
+    },
+    {
+      "path": ".agents/skills/speckit-constitution/SKILL.md",
+      "bytes": 10520,
+      "sha256": "ff6604c8424d4f4edf80f19ccfda1ede1a1dc5091a397cc1f0078a0bc3b0a538"
+    },
+    {
+      "path": ".agents/skills/speckit-converge/SKILL.md",
+      "bytes": 13455,
+      "sha256": "369e168cbcc9f903d1b8f3f360a32d24a7ebf3d07066b8676032cffcafbebd9e"
+    },
+    {
+      "path": ".agents/skills/speckit-implement/SKILL.md",
+      "bytes": 13083,
+      "sha256": "4d58a80ede8d837798d13a838b83a88fd4335104d0806d27f8018664a1ee0b85"
+    },
+    {
+      "path": ".agents/skills/speckit-plan/SKILL.md",
+      "bytes": 8239,
+      "sha256": "0834b2298c078b0a89ee64a3e47e140cc9b31c4049492bd504491199a0fe3e73"
+    },
+    {
+      "path": ".agents/skills/speckit-specify/SKILL.md",
+      "bytes": 18638,
+      "sha256": "a505028de7f6489878696d6656c7d057f3a66119ebb8c0cc82d69fabb7b344ff"
+    },
+    {
+      "path": ".agents/skills/speckit-tasks/SKILL.md",
+      "bytes": 11582,
+      "sha256": "1e1d18b34e39d62d6388297f035505905741b07973102e0d44aa8647d85ab093"
+    },
+    {
+      "path": ".agents/skills/speckit-taskstoissues/SKILL.md",
+      "bytes": 8637,
+      "sha256": "47d5a13f2a39f2e40d8915feef7ff08cd36e08b176c7f28d107758e9e983b4d2"
+    },
+    {
+      "path": ".env.example",
+      "bytes": 799,
+      "sha256": "7724d8d96801f761fa374a7a7001ed2bd73f96d1f5bcf627d5a0aec90187f494"
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 323,
+      "sha256": "212ae9aae273062f0bc27029f7f3c243488cc0a932af85f47cc1f2818c7d4261"
+    },
+    {
+      "path": ".specify/.gitignore",
+      "bytes": 586,
+      "sha256": "0a61c5378b0bb2e0f85babff99c8b166f2170a2c12378cd17d929aa19296ec88"
+    },
+    {
+      "path": ".specify/bugs/camera-underside-orbit/assessment.md",
+      "bytes": 3833,
+      "sha256": "ee2688bf14daf728e946a19d3768489efb0be5ab3c2a73d7f665c2981c570bef"
+    },
+    {
+      "path": ".specify/bugs/camera-underside-orbit/fix.md",
+      "bytes": 1984,
+      "sha256": "d8b95466901178dce818594fb1cbc94da762322bc7e60a7181e2c8a9dec3cbff"
+    },
+    {
+      "path": ".specify/bugs/camera-underside-orbit/test.md",
+      "bytes": 3367,
+      "sha256": "a19cedcfa5a5fb03614b1b7bb02504c26b0ceff16af2d84cb1434aa9dba4acfd"
+    },
+    {
+      "path": ".specify/bugs/emergency-embedded-textures/assessment.md",
+      "bytes": 3438,
+      "sha256": "b225087467833af195fdbd5ef9a9630774dc7bd11fa1a717159ac791078c6d69"
+    },
+    {
+      "path": ".specify/bugs/emergency-embedded-textures/fix.md",
+      "bytes": 3337,
+      "sha256": "4d531e362cb52abc3480d1e4a19fc340a7708109d047a76f16a681f426d6a91a"
+    },
+    {
+      "path": ".specify/bugs/emergency-embedded-textures/runtime-feedback.md",
+      "bytes": 538,
+      "sha256": "8b65f22bf513f3b13e4f704c17f47e410a1cf0fe5bc1c4d771652b923019e07b"
+    },
+    {
+      "path": ".specify/bugs/emergency-embedded-textures/test.md",
+      "bytes": 4181,
+      "sha256": "ae0d1b707b66bfd0ecbd27a60e7960444d12a531f42f28bb5185b0a6fe882e80"
+    },
+    {
+      "path": ".specify/bugs/emergency-resource-texture-loss/assessment.md",
+      "bytes": 3447,
+      "sha256": "7f7c02c04483b7c9516487bf170d62e853431e02c3df42cc7993ab3bed40fc7d"
+    },
+    {
+      "path": ".specify/bugs/emergency-resource-texture-loss/fix.md",
+      "bytes": 2851,
+      "sha256": "fc9598c2ead1729f2c8bc906d89f56e6fdd33a203fe08aa1f0672b60d13b6b9f"
+    },
+    {
+      "path": ".specify/bugs/emergency-resource-texture-loss/test.md",
+      "bytes": 2725,
+      "sha256": "9bc6dfe380b2b50bd35867c45e67b49444ef742a46f89455228a45272707a823"
+    },
+    {
+      "path": ".specify/bugs/emergency-shade-match/assessment.md",
+      "bytes": 3943,
+      "sha256": "208a01ce6bc6ad8aa503898f1ffc7ae7e1688b30c3bf10841458985e79e96113"
+    },
+    {
+      "path": ".specify/bugs/emergency-shade-match/fix.md",
+      "bytes": 3343,
+      "sha256": "1838ab7236f1c7ddf74aec305d937d0ac7e1f9e9ae1070805992b767a53f3f9e"
+    },
+    {
+      "path": ".specify/bugs/emergency-shade-match/test.md",
+      "bytes": 5803,
+      "sha256": "d6417320b7add16678f18e4b9345642c9d5f12aab2f52c50cd425d6d5c047948"
+    },
+    {
+      "path": ".specify/bugs/emergency-visible-colors/assessment.md",
+      "bytes": 4365,
+      "sha256": "bc961041e7910bc35b6ec83e4710b18f42b938e04f6bf3a9f560cbd7275261eb"
+    },
+    {
+      "path": ".specify/bugs/emergency-visible-colors/fix.md",
+      "bytes": 4724,
+      "sha256": "bc3f1e7288922fd281465364ffedc527807170a00ace1b52de99122bc0bd3078"
+    },
+    {
+      "path": ".specify/bugs/emergency-visible-colors/runtime-feedback.md",
+      "bytes": 380,
+      "sha256": "44f7d378a97f2a6ca2f4514a23ef03112d984b6926a3b36f40608700da4a77a8"
+    },
+    {
+      "path": ".specify/bugs/emergency-visible-colors/test.md",
+      "bytes": 6240,
+      "sha256": "8889d9a66f195aab2774c1370389ce61767e0276ad3579431753e6f2c891b209"
+    },
+    {
+      "path": ".specify/bugs/emergency-yft-spawn-crash/assessment.md",
+      "bytes": 3680,
+      "sha256": "28b7ab2a3a6b4637bcce8dd47b22c9c0e0f623fd403fc8724a99df43a63ade30"
+    },
+    {
+      "path": ".specify/bugs/emergency-yft-spawn-crash/dump-findings.md",
+      "bytes": 3095,
+      "sha256": "734045788d915a2b56c10e3bd0aea06f7f8eda0170e5d3f396361ce21dea8146"
+    },
+    {
+      "path": ".specify/bugs/emergency-yft-spawn-crash/fix.md",
+      "bytes": 1884,
+      "sha256": "d5b8466cf0a7002249867fb559364cf483aae88f1e691886ea0e5f6043efaec9"
+    },
+    {
+      "path": ".specify/bugs/emergency-yft-spawn-crash/gamelog-analysis.md",
+      "bytes": 2305,
+      "sha256": "120e842992de4fdb633d4f316ff8c9586d0db505c16bd9de05ff89d6354d99ec"
+    },
+    {
+      "path": ".specify/bugs/emergency-yft-spawn-crash/test.md",
+      "bytes": 1942,
+      "sha256": "31a91d78ed123daf4870391e29fd7542ac2fab3148b02565140fc23485326769"
+    },
+    {
+      "path": ".specify/bugs/gltf-import-dispatch/assessment.md",
+      "bytes": 1203,
+      "sha256": "7199e11ad98278c9d4eb9043dd474340db49d468b59ba245c1622d953094954e"
+    },
+    {
+      "path": ".specify/bugs/gltf-import-dispatch/fix.md",
+      "bytes": 2342,
+      "sha256": "5e33ee9fe9652f3e195713b6a3c237b80de2572bb445fc4b04ac19914872a084"
+    },
+    {
+      "path": ".specify/bugs/gltf-import-dispatch/test.md",
+      "bytes": 2911,
+      "sha256": "ff59f2883fa4425fae6334865c799b8afaa142d513e69702d36c6057902c167b"
+    },
+    {
+      "path": ".specify/bugs/orbit-render-artifacts/assessment.md",
+      "bytes": 3549,
+      "sha256": "c8fb02f0701b5ba89d6c0c025d4684b787f1f6e7fdcb245fdfc615a4b88f0a3a"
+    },
+    {
+      "path": ".specify/bugs/orbit-render-artifacts/diagnose.ts",
+      "bytes": 5022,
+      "sha256": "b8899123b9f27974de352abadda78902d71995313f285e3770c45ccfac09e4da"
+    },
+    {
+      "path": ".specify/bugs/orbit-render-artifacts/fix.md",
+      "bytes": 3223,
+      "sha256": "a1cb9fd66d52b922f9cd6ff0f39016c99e3ede945a3b10b44c6970047a3dd404"
+    },
+    {
+      "path": ".specify/bugs/orbit-render-artifacts/source-audit.ts",
+      "bytes": 2714,
+      "sha256": "b00bc04881248981af2e30c372063885f08bd3f8e4d048d3ab1d17187322b50d"
+    },
+    {
+      "path": ".specify/bugs/orbit-render-artifacts/test.md",
+      "bytes": 4245,
+      "sha256": "56382f4aee1cceef8c4d614f390d9061bb364561338142eb4cad7c80531efcc4"
+    },
+    {
+      "path": ".specify/bugs/rav4-resource-meta-paths/assessment.md",
+      "bytes": 2921,
+      "sha256": "2be340aa86e0e90b44b42bb6be2690dc3b9419e3e700b707faa5b42faba02da2"
+    },
+    {
+      "path": ".specify/bugs/rav4-resource-meta-paths/fix.md",
+      "bytes": 1436,
+      "sha256": "b05ef7f26294f6c9a94df728764f5bc11c2f36e72f98cfcca58518a836826607"
+    },
+    {
+      "path": ".specify/bugs/rav4-resource-meta-paths/test.md",
+      "bytes": 1606,
+      "sha256": "14f6d6a2ea63c7abcef024c540f784fd1748d1d84f3cd2b76cc506f33859cac1"
+    },
+    {
+      "path": ".specify/bugs/remove-generated-registration/assessment.md",
+      "bytes": 2069,
+      "sha256": "33152b9f6ea88f54d906e9ced5e866c3a8f4fa80e8df9d3f02996970deb2290f"
+    },
+    {
+      "path": ".specify/bugs/remove-generated-registration/fix.md",
+      "bytes": 1213,
+      "sha256": "6ab92e7c6fdb15f8d572be031003cbd45535a640f4a51ef63f75635eb931a8a4"
+    },
+    {
+      "path": ".specify/bugs/remove-generated-registration/test.md",
+      "bytes": 1906,
+      "sha256": "47429899a2286448556bbba1d94bbceaed700661eb619b237482bd86616fb0f8"
+    },
+    {
+      "path": ".specify/bugs/tire-preview-material/assessment.md",
+      "bytes": 2528,
+      "sha256": "b4c9cfab551483e6f1519230f2b836e1300913c1c73870ecf776e46365d440a1"
+    },
+    {
+      "path": ".specify/bugs/tire-preview-material/diagnose.ts",
+      "bytes": 1329,
+      "sha256": "75a4cba7df8e0cc3144222794cf4de51e2a8ea73506638d9cb0d758af2cd16c3"
+    },
+    {
+      "path": ".specify/bugs/tire-preview-material/fix.md",
+      "bytes": 3194,
+      "sha256": "f06c5204c9ec9c1c6144adb1d4b1664d2bc2d8ceecaee38673117fdbb89c211e"
+    },
+    {
+      "path": ".specify/bugs/tire-preview-material/test.md",
+      "bytes": 3675,
+      "sha256": "98590e711429bad18cd31b64aa7c67646d6770ba4961cb558a95afa7bb3a8a4e"
+    },
+    {
+      "path": ".specify/bugs/vehicle-plate-and-light-preview/assessment.md",
+      "bytes": 3433,
+      "sha256": "f8446d143ed3d36220933fb15ea002a60e3104b98e48ad5abe64f866b6feb18c"
+    },
+    {
+      "path": ".specify/bugs/vehicle-plate-and-light-preview/fix.md",
+      "bytes": 3159,
+      "sha256": "a00f49bd40be0e5906aadf238f69a64137f6740fe4defd7fd73275e647a6852f"
+    },
+    {
+      "path": ".specify/bugs/vehicle-plate-and-light-preview/test.md",
+      "bytes": 3762,
+      "sha256": "9c2e6fd44ad8e978d7f44b9567c9088d4af4e247f2484c7911f762cf209857b5"
+    },
+    {
+      "path": ".specify/bugs/vehicle-preview-visibility/assessment.md",
+      "bytes": 2389,
+      "sha256": "9239ba8cbf3e618e448b3d15fee5cd2a3d2967e6f2fa90479f80c219e4d54a5c"
+    },
+    {
+      "path": ".specify/bugs/vehicle-preview-visibility/diagnose.ts",
+      "bytes": 5482,
+      "sha256": "3bf40c70baef07806f73fc6b5071bc2de61fc1527d0b90f540b6651cf6a11ee0"
+    },
+    {
+      "path": ".specify/bugs/vehicle-preview-visibility/fix.md",
+      "bytes": 4036,
+      "sha256": "c69fb2200df784ba36649e0040d8fed319047b96c921666e9b9203136625f9f5"
+    },
+    {
+      "path": ".specify/bugs/vehicle-preview-visibility/test.md",
+      "bytes": 4064,
+      "sha256": "0bcf48aca7cebcff6c899e313d41bfce1e523daa57c69467aa11f3304bcb66f0"
+    },
+    {
+      "path": ".specify/extensions/.registry",
+      "bytes": 532,
+      "sha256": "959e382171c800452efb8018b3942a7ed51f28690d3c837e9695a751c5c4f771"
+    },
+    {
+      "path": ".specify/extensions/bug/README.md",
+      "bytes": 5443,
+      "sha256": "8fc0d2edb50e09a9970abd7a6c1b854372abaa7e6cc8bfa374c92c3eee6d67d9"
+    },
+    {
+      "path": ".specify/extensions/bug/commands/speckit.bug.assess.md",
+      "bytes": 14764,
+      "sha256": "1cc7c1a8536dcd5a561384c2923b2820bc74b165210f208ad29d0b75c3ba8727"
+    },
+    {
+      "path": ".specify/extensions/bug/commands/speckit.bug.fix.md",
+      "bytes": 9723,
+      "sha256": "a4ff90ed1df640eaf3815dab40f26086450b6107cbf9b3ef360c39e7853450f2"
+    },
+    {
+      "path": ".specify/extensions/bug/commands/speckit.bug.test.md",
+      "bytes": 9960,
+      "sha256": "d3570905746ed774e9975e921ed01b6e6f0aeb427b8e8da593d64ff88ee8bfe8"
+    },
+    {
+      "path": ".specify/extensions/bug/extension.yml",
+      "bytes": 975,
+      "sha256": "0f8ca9b828f8855be72a17cdef1f355fba81d7173b16f349d500d2ab367384fb"
+    },
+    {
+      "path": ".specify/extensions.yml",
+      "bytes": 69,
+      "sha256": "b81ec38949968ef524fe59a08f30756c63f48e8a33f3d5af35409f473e024600"
+    },
+    {
+      "path": ".specify/init-options.json",
+      "bytes": 205,
+      "sha256": "5ecdf81a575f4e7e2e6d090294777000bae5c184fed197c837cb9d8dc9e65c6c"
+    },
+    {
+      "path": ".specify/integration.json",
+      "bytes": 390,
+      "sha256": "0f1dcca29701b1a89038c217f09d541bddaf9d8fe6efa9111908abc9eab84477"
+    },
+    {
+      "path": ".specify/integrations/codex.manifest.json",
+      "bytes": 1300,
+      "sha256": "756f694ba6d8d43fc3f636472484afba14f5f7e2f64bbeb7af54a309056de28e"
+    },
+    {
+      "path": ".specify/integrations/speckit.manifest.json",
+      "bytes": 1535,
+      "sha256": "eea90dc8de18573e3751ef3cafa7150c3d4338c635cf504cbceab4a9d46fee90"
+    },
+    {
+      "path": ".specify/memory/.constitution-template.json",
+      "bytes": 103,
+      "sha256": "8fc4b39294bae0c10d59547ad7d415b6f0e890d656cbf7171dd567f4e9054711"
+    },
+    {
+      "path": ".specify/memory/constitution.md",
+      "bytes": 6572,
+      "sha256": "05d6569cc59129dd7bc9129a1e9b9512b9f930a2fde9533b56be606176f51fe0"
+    },
+    {
+      "path": ".specify/project-setup.json",
+      "bytes": 361,
+      "sha256": "27d497ba4793dd289aa545e121b1b27221422cc8d9ca00ad20ab131c6f220573"
+    },
+    {
+      "path": ".specify/scripts/powershell/check-prerequisites.ps1",
+      "bytes": 7085,
+      "sha256": "f48e586b57cc049ea83ade5acecb466f861aee4fb444dab54bbafc813222da10"
+    },
+    {
+      "path": ".specify/scripts/powershell/common.ps1",
+      "bytes": 35317,
+      "sha256": "54b59523b13fd8f884ff8b6b4e74fded922cdcc884965ff720392ca64ec1aa47"
+    },
+    {
+      "path": ".specify/scripts/powershell/create-new-feature.ps1",
+      "bytes": 14876,
+      "sha256": "481c7368541a816b1679e5ed65fa9e5aea84b09f8be3a02ff8a340e3b48dd58a"
+    },
+    {
+      "path": ".specify/scripts/powershell/resolve-template.ps1",
+      "bytes": 889,
+      "sha256": "e49c565a09902e4ebd4b5a51c4e014d5067fdee5b1592f15cb44ef31f430d745"
+    },
+    {
+      "path": ".specify/scripts/powershell/setup-plan.ps1",
+      "bytes": 3062,
+      "sha256": "5939ef98418e8dc8cc722ef53ba359fc814f3d2a9fd7620f04e8d145a7041f1a"
+    },
+    {
+      "path": ".specify/scripts/powershell/setup-tasks.ps1",
+      "bytes": 3977,
+      "sha256": "a1a5002280b3016e5f5b150719eb5442b8505abf325ef266139becde2c070d33"
+    },
+    {
+      "path": ".specify/templates/checklist-template.md",
+      "bytes": 2033,
+      "sha256": "70bbc48e884fab372ffb09e83e78ff983e28b69caebf8cd9964a02b6836683ac"
+    },
+    {
+      "path": ".specify/templates/constitution-template.md",
+      "bytes": 2346,
+      "sha256": "ce7549540fa45543cca797a150201d868e64495fdff39dc38246fb17bd4024b3"
+    },
+    {
+      "path": ".specify/templates/plan-template.md",
+      "bytes": 3682,
+      "sha256": "a828ad6206526574ab3fc99be6d0154588cb1c9774c5919d71b81ab5b2dbffa0"
+    },
+    {
+      "path": ".specify/templates/spec-template.md",
+      "bytes": 4556,
+      "sha256": "3945437fc35cd30a5b2bf7beea680337c3516826d3efa5a6b92c4a7eca1ba28e"
+    },
+    {
+      "path": ".specify/templates/tasks-template.md",
+      "bytes": 9171,
+      "sha256": "b0f527d41e546af0c31903e04f9b20965b6b497b573792198f663a64ce128863"
+    },
+    {
+      "path": ".specify/workflows/speckit/workflow.yml",
+      "bytes": 2118,
+      "sha256": "177761c5e7df28126beea043b5cb45aeaf7958090c022dc11ac71399422fcfbc"
+    },
+    {
+      "path": ".specify/workflows/workflow-registry.json",
+      "bytes": 381,
+      "sha256": "4617839de55b1992ec1ea0dc267888cc8acc623e982bf39e8036d088a75a0edf"
+    },
+    {
+      "path": "AGENTS.md",
+      "bytes": 13176,
+      "sha256": "1a67bb84bbd69c6f3b1f0b42efcb68263b5b7e1f8e6ee4cedee1f3f8cc89690c"
+    },
+    {
+      "path": "README.md",
+      "bytes": 7155,
+      "sha256": "cc6c39e6c26e758df24b0226cba75903447434c760ec4404d6a59862007ede2e"
+    },
+    {
+      "path": "SETUP-PHOTO-RENDER.cmd",
+      "bytes": 293,
+      "sha256": "44d4673b213882e8c907f29c79673182ac6b1bd72d07d334a9dd67ae4b327610"
+    },
+    {
+      "path": "START-WINDOWS.cmd",
+      "bytes": 119,
+      "sha256": "737a69770e0a5944758f9ec4337f0366f44a8582b679923e5154381cce68ce8b"
+    },
+    {
+      "path": "bun.lock",
+      "bytes": 72835,
+      "sha256": "2e24e3b3b46c61fce90ecb9f92fd6a647cc79073522938fbbb9078a09a96fe49"
+    },
+    {
+      "path": "docs/ADVANCED-UV.md",
+      "bytes": 6495,
+      "sha256": "14e142030a4b3a24bfbe9f689a180dcaa849f8ecb7cad610af9aeebfb4b43cd2"
+    },
+    {
+      "path": "docs/EMERGENCY-LIGHTS.md",
+      "bytes": 14128,
+      "sha256": "5dfe90ac6d83bfab5c27f4446d00f1722955a42c8b53586bffdbe9f20f4f587d"
+    },
+    {
+      "path": "docs/PANEL-LAYOUT.md",
+      "bytes": 2264,
+      "sha256": "ff304bf1afadd58dfb7216eac05d664dc683972714f2fa85fd8b1c88f0675a6f"
+    },
+    {
+      "path": "docs/PHOTOSHOOTING.md",
+      "bytes": 11485,
+      "sha256": "7f5d10de640becfd7aecb8b4a76ae7116d6dd91271bc7d6aedb9b793163136af"
+    },
+    {
+      "path": "docs/PROJECT.md",
+      "bytes": 26436,
+      "sha256": "d1a1a8e444f5910f9d7dfd1fdf750db98efb3503ebbe480ce25f32a29cf98667"
+    },
+    {
+      "path": "docs/READY-TO-PAINT.md",
+      "bytes": 11430,
+      "sha256": "ed0eba3639d2de3d6b7a318d7771bc14ad2a2f2d77112968475dda119605c043"
+    },
+    {
+      "path": "docs/SKYTOOL-MAINTENANCE.md",
+      "bytes": 2673,
+      "sha256": "ad6712a273ae011b0d69889398013d49518e6adcd2cd9bfee9956eecf1cdcc57"
+    },
+    {
+      "path": "docs/SPEC-KIT.md",
+      "bytes": 5678,
+      "sha256": "16449e235ff9fe64b0f1af2c36dfda1bd4ad6d7694a3d59bb8e960fd4a600ed5"
+    },
+    {
+      "path": "docs/UV-TEMPLATES.md",
+      "bytes": 15228,
+      "sha256": "ec4984ee671f3b677598782ba2727a46ca8988fcc77ec6b0bdcc15853b89a2df"
+    },
+    {
+      "path": "docs/licenses/spec-kit-LICENSE.txt",
+      "bytes": 1060,
+      "sha256": "2510b446bc1f0cf9702453075d20cd88631e20e5642658edb7325d9c1eb534f7"
+    },
+    {
+      "path": "index.html",
+      "bytes": 1426,
+      "sha256": "28a50990732b14268411f05fca6c07a151c671334c12c6ae1fc7c1c71050d13e"
+    },
+    {
+      "path": "livery_verify_1.png",
+      "bytes": 289629,
+      "sha256": "74a20dec89ff6f14a9bce7593839c49c8c1a887f2596a74e2dbf299f55392b6b"
+    },
+    {
+      "path": "livery_verify_2.png",
+      "bytes": 373337,
+      "sha256": "d630c3a9d4a521282f708e551e12cab51534d18cff283dfc7a5ddef5b92c0b7d"
+    },
+    {
+      "path": "metadata.json",
+      "bytes": 330,
+      "sha256": "d893c9c2184af2a978811f92d3fdbf26ee810a371ee451cd602713fbae045619"
+    },
+    {
+      "path": "package-lock.json",
+      "bytes": 149831,
+      "sha256": "a0518016599bfa2f43cf1aa0fd07f96fe710481f1d9e335866c6b5ee781a6ba2"
+    },
+    {
+      "path": "package.json",
+      "bytes": 3163,
+      "sha256": "01a8d5e8cdccdafe40005aefee686bf0840118056a52bf59645bd2708b455583"
+    },
+    {
+      "path": "public/assets/aistudio/image_3608ea9d.png",
+      "bytes": 84538,
+      "sha256": "3608ea9db1f9ddea9a7c935568c50ab1721e4c3c1bf1f2165427d8065d55787d"
+    },
+    {
+      "path": "public/assets/aistudio/image_37fca4fb.png",
+      "bytes": 475445,
+      "sha256": "37fca4fb9e018b2d07b4b20cac177ba47a16e2708551b6382a83c51f0c9bc6d0"
+    },
+    {
+      "path": "public/assets/aistudio/image_38dcd617.png",
+      "bytes": 13203,
+      "sha256": "38dcd617e74ebfbf2ef52ccffc1bf5d3a93cb96e6350ec372d99e5007e91c481"
+    },
+    {
+      "path": "public/assets/aistudio/image_627e0a35.png",
+      "bytes": 80031,
+      "sha256": "627e0a351d583414d69d6c2d9b28895fe82bc4c5359bd3cea0833d273166044d"
+    },
+    {
+      "path": "public/assets/aistudio/image_6760c3ff.png",
+      "bytes": 170352,
+      "sha256": "6760c3ff5b923617af7b92eb9ffba83591881638f56b003c72c296b1b9e19e23"
+    },
+    {
+      "path": "public/assets/aistudio/image_9c52a51e.png",
+      "bytes": 128826,
+      "sha256": "9c52a51e8231e36c8530ee8f8f225591af1a18e3245f38ad2230207ed3706653"
+    },
+    {
+      "path": "public/assets/aistudio/image_c49f8bba.png",
+      "bytes": 526742,
+      "sha256": "c49f8bbab257cc92bd4d7ec31cf1f5192926217cbccdefe377fbc37bbb6072cf"
+    },
+    {
+      "path": "public/assets/aistudio/image_cc68030f.png",
+      "bytes": 171724,
+      "sha256": "cc68030f02b7dd13e9bac9cde950e46348ba35d1161403ed5b1557eea0661e8a"
+    },
+    {
+      "path": "public/skytool.svg",
+      "bytes": 304,
+      "sha256": "53c0c3f8e97260feed17781cb4143d2226457dec8df82e37628191529ac32452"
+    },
+    {
+      "path": "r1_ai_generate_desktop.png",
+      "bytes": 285235,
+      "sha256": "6e84a720de710999f12a21ac3083973a8f879f11290a2e1b8e064fd682dc13ef"
+    },
+    {
+      "path": "r1_library_desktop.png",
+      "bytes": 291501,
+      "sha256": "f6af132a2fb2c0c5bd402c92fc0973d3bd58b22a471de7ac6f06afbea2c0fe54"
+    },
+    {
+      "path": "r1_references_desktop.png",
+      "bytes": 286843,
+      "sha256": "65217bf39056f555f3da591cf33ac4348919e4c94155341b81ab72eeff66f91a"
+    },
+    {
+      "path": "r1_vehicles_uv_desktop.png",
+      "bytes": 286609,
+      "sha256": "9834d49afaec40d4de5b1d52e3fc2e4f7e3e36b1bd185380546133a57c72df1d"
+    },
+    {
+      "path": "scripts/package-project.mjs",
+      "bytes": 4281,
+      "sha256": "b3aa757adaecdbc0e2f14bd71d24fc159e54a5b516594c20d9654dbe389080cc"
+    },
+    {
+      "path": "scripts/setup-asset-export.ps1",
+      "bytes": 2619,
+      "sha256": "0eb71d70082d58055cb859d72981d6ff67ef69686d4ee41d9a0aee549594ae46"
+    },
+    {
+      "path": "scripts/setup-photo-render.ps1",
+      "bytes": 1816,
+      "sha256": "f4f4c00625783b1401a4fa2d4ee5032632e59385e6b11d94cb8eaf257e4244e5"
+    },
+    {
+      "path": "scripts/setup-spec-kit.ps1",
+      "bytes": 1794,
+      "sha256": "29aa76f7b8e95a750f89c9dd5b2d591509607ab51f1ada5dd88ad2f50ebf0d7e"
+    },
+    {
+      "path": "scripts/spec-kit.ps1",
+      "bytes": 1041,
+      "sha256": "a99acf8018f0199c29c486d9687df9900cd34d3d3c58380997c0c126e7e7fb72"
+    },
+    {
+      "path": "scripts/start-local.ps1",
+      "bytes": 1587,
+      "sha256": "a26f05560cca410036e0daadff7638bc43c7516b6d7dcde761d756dd90c67833"
+    },
+    {
+      "path": "scripts/verify-advanced-uv-browser.ts",
+      "bytes": 14714,
+      "sha256": "4bf3639d7a129d46d05668e0ae0a7c694d941d6e76f7a86a5bde9da6921fbe49"
+    },
+    {
+      "path": "scripts/verify-advanced-uv.ts",
+      "bytes": 6641,
+      "sha256": "ad0142a24361c72bb2318d2e79409672e2a45bf8edcd98979841429dcd9dc7d9"
+    },
+    {
+      "path": "scripts/verify-browser-import.ts",
+      "bytes": 19869,
+      "sha256": "605917d94379ca79d282ea70561f3ce6d78a0ccef710013bc72033c083873c25"
+    },
+    {
+      "path": "scripts/verify-camera-orbit.ts",
+      "bytes": 7857,
+      "sha256": "f78f405eb1cc7d09a4775b343b74ac9aa3a2b37ad34dfeb5dbb55eb1462fc5fc"
+    },
+    {
+      "path": "scripts/verify-emergency-appearance.ts",
+      "bytes": 7667,
+      "sha256": "8e83c675996bacda77b54ab502a2b13f93ce1379b860de1f5f817702795ef988"
+    },
+    {
+      "path": "scripts/verify-emergency-embedded-browser.ts",
+      "bytes": 7861,
+      "sha256": "92591e5349e2102b69dc85736e44865d159c88f889b5ace72b704da741f4249b"
+    },
+    {
+      "path": "scripts/verify-emergency-embedded.ts",
+      "bytes": 7083,
+      "sha256": "e4367315d7b7a4b1697bb2f4ef314d86b970f089fc6d582d1aadb74ea9598541"
+    },
+    {
+      "path": "scripts/verify-emergency-lights-browser.ts",
+      "bytes": 20427,
+      "sha256": "d31ce39224c05142267f5495b76a6b16c7b61bbc9f9aeee6822dfce8dc4acc56"
+    },
+    {
+      "path": "scripts/verify-emergency-lights.ts",
+      "bytes": 5960,
+      "sha256": "ae85221cb5850baf04b789eff545e4fd2f81e900ba598aa6d1bc5567da13d101"
+    },
+    {
+      "path": "scripts/verify-emergency-playback-browser.ts",
+      "bytes": 8372,
+      "sha256": "202c65c7b35c5679a000fad3e2c7aef7a4bbc0f0486a0320df261ad1bafba01c"
+    },
+    {
+      "path": "scripts/verify-offline-photo.ts",
+      "bytes": 10541,
+      "sha256": "e160f798b527db83d6f3a71fd8bb9e29d828b56310dbaaf7cfe698420c8c6270"
+    },
+    {
+      "path": "scripts/verify-orbit-render.ts",
+      "bytes": 8991,
+      "sha256": "d4aac33f957492f0df18096ffc763e12c6ee1907b1e8a4c7384b674f6bd34de1"
+    },
+    {
+      "path": "scripts/verify-panel-layout.ts",
+      "bytes": 8707,
+      "sha256": "c0c35b23f9488ff5d07a0aba764e3a3b93ae104fac1fbc949d9206816faeaa4f"
+    },
+    {
+      "path": "scripts/verify-photoshooting.ts",
+      "bytes": 24467,
+      "sha256": "632c49e8136d474ce498b13d62ab5f0cf8a9d74c7bdc0799f1c00ee1c67d301e"
+    },
+    {
+      "path": "scripts/verify-plate-lights.ts",
+      "bytes": 7992,
+      "sha256": "7da730197e7f7569f2ea0e92df38138b4d33768497e1277a0d43990619ce2072"
+    },
+    {
+      "path": "scripts/verify-ready-to-paint-browser.ts",
+      "bytes": 7583,
+      "sha256": "c1850d5ecdbbff20ca96f08e09293edc5e5be493da45863dca755d6e32eead3e"
+    },
+    {
+      "path": "scripts/verify-ready-to-paint.ts",
+      "bytes": 8043,
+      "sha256": "99af281252422c31f4300209972a8912bacf62fa034d92a455d0d8faf2fa7654"
+    },
+    {
+      "path": "scripts/verify-studio-shell.ts",
+      "bytes": 7379,
+      "sha256": "027148a4d6cecbcf4a90709cab681f3cdd5c61a1483bb2ad92f011f5f34be495"
+    },
+    {
+      "path": "scripts/verify-surface-tools.ts",
+      "bytes": 7563,
+      "sha256": "8d8e4e8bc5fcb57576b7d189616e40dd40bd133e4930f5919bc9f28a940a0006"
+    },
+    {
+      "path": "scripts/verify-uv-model.ts",
+      "bytes": 16269,
+      "sha256": "e9ce4d0a8eeec8ad6d42199e384666aee3cf7ca64f15a965e4555e9cc8bbc253"
+    },
+    {
+      "path": "scripts/verify-vehicle-models.ts",
+      "bytes": 9862,
+      "sha256": "dec67c8a7f6974c76047e915295b9fd19abd1958203cc7e52dd0f56340493b67"
+    },
+    {
+      "path": "scripts/verify-vehicle-preview-visibility.ts",
+      "bytes": 9603,
+      "sha256": "b80043eeb51f5629597aa647eda34d6e6c8561a2430e0ad542b9ba0f3bb5e868"
+    },
+    {
+      "path": "scripts/verify-visual-uv.ts",
+      "bytes": 4185,
+      "sha256": "fad28c8905d802e22b3da5745b6ceea196e1a77babc5444c9c306217ffe36fc2"
+    },
+    {
+      "path": "scripts/verify-wheel-preview.ts",
+      "bytes": 4818,
+      "sha256": "be21722604caec61d432929e3112fdf37f1e3ee4fb0794b833b032d0fa6ceca3"
+    },
+    {
+      "path": "server/advancedUvApi.ts",
+      "bytes": 1961,
+      "sha256": "1ed92868820897d68c42319625f056631afc6999a6379dab813b368116c6ac34"
+    },
+    {
+      "path": "server/emergencyAppearance.ts",
+      "bytes": 4041,
+      "sha256": "8a23e1b1313051363fffe4c558faf5eccba64af2ff7bf2b7da134ccc4f709cb0"
+    },
+    {
+      "path": "server/emergencyLights.ts",
+      "bytes": 39924,
+      "sha256": "23cf01a26b6ba09c5d34cbd11f76536391857bdab05b045c9bf38c33507cae91"
+    },
+    {
+      "path": "server/emergencyPatch.ts",
+      "bytes": 2132,
+      "sha256": "c818d18912372b263d72a479ddad675ed3d3d445df64fd970b2a80b71bc4a64d"
+    },
+    {
+      "path": "server/emergencyTextureOwnership.ts",
+      "bytes": 1417,
+      "sha256": "7749448fdc5f2a056102f6d11b44bd2cacdcdcc2a3c18d597eb1540c09d5e015"
+    },
+    {
+      "path": "server/nativeAssetTool.ts",
+      "bytes": 1315,
+      "sha256": "398c06db9f09a78aecd50a1ea67d79c0b1643e19ffae512d6ef01cec1e963579"
+    },
+    {
+      "path": "server/nativeUv.ts",
+      "bytes": 27007,
+      "sha256": "2d74e1892c66ef1bcd7726c36b10262dd05af05ea7d9d8c6d02d9859a2f52925"
+    },
+    {
+      "path": "server/offlinePhoto.ts",
+      "bytes": 12506,
+      "sha256": "61c3f0ff24dc6360e4dddac3261241e5569594b6523e57e09ba4727bc3ae8a45"
+    },
+    {
+      "path": "server/readyToPaintExport.ts",
+      "bytes": 31291,
+      "sha256": "6ac0b3b6cf5b41b583af9c8cd4cc3419e06f8796f5542506f644146f0e989dce"
+    },
+    {
+      "path": "server.ts",
+      "bytes": 16625,
+      "sha256": "e8de1d07ad20519fddbf9fdcba8664dd86bb4c36a2036354272ee928736e6e1f"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/analysis.md",
+      "bytes": 817,
+      "sha256": "0f7b683f4f1df8a55c2b48d641fe9cb5970a406a780ee64fdf870124285f2122"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/checklists/requirements.md",
+      "bytes": 699,
+      "sha256": "8d5de529d8b7b16b5a94978401b1ea0c22b4722817801ab854db3d2ac6f55017"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/contracts/advanced-uv.md",
+      "bytes": 1545,
+      "sha256": "267f9b7ba6e8a382edcfacae7219004cfc857d5c5072fffcee5fb33b85d7d9e5"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/data-model.md",
+      "bytes": 1484,
+      "sha256": "1c4be3f7d3301a5acb339bc3223165e615748ffe75a84546c5cfcb4ddd954adb"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/plan.md",
+      "bytes": 4275,
+      "sha256": "fcf47777689768f22c01fafdb61b99b67dfb0593085708ab0cf583d904080905"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/quickstart.md",
+      "bytes": 892,
+      "sha256": "1298f008ff97fb7154f050f251135f58dba8324f86a76e9a522774da654cbd24"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/research.md",
+      "bytes": 1333,
+      "sha256": "6f9fad7240d6fa586a1b2f713768de0293f05a35113ef95b2ba4a97f95683442"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/spec.md",
+      "bytes": 5900,
+      "sha256": "d42a6eb4425cab4775da5802e41f0b78e703325bfe77c701d6b8d646ed3b1b04"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/tasks.md",
+      "bytes": 2462,
+      "sha256": "c74b561154aea0bc5d691424be6be131a15afac4c8c60100827738f5f89c416e"
+    },
+    {
+      "path": "specs/001-advanced-uv-editing/validation.md",
+      "bytes": 4813,
+      "sha256": "9dec78f5bfdd02310e169a7c861da5d9ecbcdc9ca25842331f11278094abf8d0"
+    },
+    {
+      "path": "specs/002-emergency-lights/checklists/requirements.md",
+      "bytes": 638,
+      "sha256": "c7dfa251e5e9e39a63444b87e768dbb562e134ac02dc9c3447a77c5e1074a4da"
+    },
+    {
+      "path": "specs/002-emergency-lights/contracts/emergency-lights.md",
+      "bytes": 1143,
+      "sha256": "734e7ea3dfdc9d355c368f3d556682cb74bf1dea080661d9b37e3818b31a948b"
+    },
+    {
+      "path": "specs/002-emergency-lights/data-model.md",
+      "bytes": 982,
+      "sha256": "1d9d85154c6aef6eeb3175f1d9d76703e60979892b1c27c37f4a283caa9f9321"
+    },
+    {
+      "path": "specs/002-emergency-lights/plan.md",
+      "bytes": 2729,
+      "sha256": "67f9f46dce0d53acf1a95abebb883c0ae11f0ecfb15d36060ac44477c9f67d86"
+    },
+    {
+      "path": "specs/002-emergency-lights/quickstart.md",
+      "bytes": 752,
+      "sha256": "c2332973d3ebc2e0844b968f968b1c875b0a9a9dc031a2398def46a95be4cd11"
+    },
+    {
+      "path": "specs/002-emergency-lights/research.md",
+      "bytes": 2236,
+      "sha256": "165a866c2bfeb7a025b75efd5b903ba2a533cde23b2617c15ef67c5947e44a2f"
+    },
+    {
+      "path": "specs/002-emergency-lights/spec.md",
+      "bytes": 7088,
+      "sha256": "d516c40d6f40c07cd2594e0809bf4220f60d56f330e107faa5bd37bcad54df75"
+    },
+    {
+      "path": "specs/002-emergency-lights/tasks.md",
+      "bytes": 2791,
+      "sha256": "68588b28d01e0dd7bbd7d6cb4965b2d573cac5ca9ec2e248005031432ecdcb35"
+    },
+    {
+      "path": "specs/002-emergency-lights/validation.md",
+      "bytes": 6078,
+      "sha256": "3ad4a25b55cc2721af2e52206d15734b4c23da1e435cfe88a4f850469ded5874"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/checklists/requirements.md",
+      "bytes": 304,
+      "sha256": "91a40f8fa200a08fd3c7012a5e8429fcb6de17d5d0622486b1b597b4a0de0ca3"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/contracts/preview.md",
+      "bytes": 467,
+      "sha256": "55f139e5a2e864785a28854cf14becc87ef4c2bc0c82dbd3a5daf35038b6ab1c"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/data-model.md",
+      "bytes": 525,
+      "sha256": "3cefb3e43d05e0b248a5612d2036f3847218e650ac082db7fcd0bee201a2cd08"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/plan.md",
+      "bytes": 2137,
+      "sha256": "0440467bf633ea1a30d1d876ac5331af30499f5be4e84c98f1e6f2d23c07f1fb"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/quickstart.md",
+      "bytes": 390,
+      "sha256": "8962ca578020f99036e1972620248f80aeeefae5b4c476013dacef3fb9126dba"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/research.md",
+      "bytes": 732,
+      "sha256": "3dedce3f11e63327bd563b5bad6e7937f57a59f2eb34c2531277e57c264209c9"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/spec.md",
+      "bytes": 2867,
+      "sha256": "55b866996bd5bf5247359793de5aa76786827c9be8eb569b7b0a7b9f6f2fad98"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/tasks.md",
+      "bytes": 1190,
+      "sha256": "04286a591728f8acc14f1db2eda04cc7d9943beffcad84b3146ad8ca84a46caa"
+    },
+    {
+      "path": "specs/003-emergency-live-preview/validation.md",
+      "bytes": 2617,
+      "sha256": "9dd51ab3e0237e9d4fc5e29ccb1811379832f8539ae9b43535ec4b5679ad588a"
+    },
+    {
+      "path": "specs/004-photoshooting/checklists/requirements.md",
+      "bytes": 466,
+      "sha256": "8b99ba2abcb3d8b55edc4a90cef6d6dd6c4d0153425d40a177425b9999b0ce05"
+    },
+    {
+      "path": "specs/004-photoshooting/contracts/photo-ui.md",
+      "bytes": 1075,
+      "sha256": "d0a1fee2ba6d095687e50223d0dc228935a468f656756b43ac45d978880a0621"
+    },
+    {
+      "path": "specs/004-photoshooting/data-model.md",
+      "bytes": 796,
+      "sha256": "4420e37e0966c0e59647966b012a0a0b96b064154264b865533321e12f7f33a5"
+    },
+    {
+      "path": "specs/004-photoshooting/plan.md",
+      "bytes": 3049,
+      "sha256": "d51fdd922129a0d8638c26d9ffcd0f0496b5335cb501b8fb66080959e2b05f40"
+    },
+    {
+      "path": "specs/004-photoshooting/quickstart.md",
+      "bytes": 832,
+      "sha256": "818f91c5335dcefc6cade7bf1d7048aa722bdfb0ba7859bfd2af94c02ef024bb"
+    },
+    {
+      "path": "specs/004-photoshooting/research.md",
+      "bytes": 1254,
+      "sha256": "206180c05077247c92440fa8e6bbb22f1fc27303d36e2b3cfeb7104e68add0be"
+    },
+    {
+      "path": "specs/004-photoshooting/spec.md",
+      "bytes": 5516,
+      "sha256": "19f9cd2c70299fa23e634990195c26846db3ce1501449de79f242b0c2259c10a"
+    },
+    {
+      "path": "specs/004-photoshooting/tasks.md",
+      "bytes": 2657,
+      "sha256": "9ce28964c0472f26f55fa741bf1c8ea21b850d76a075456147ddf477673df999"
+    },
+    {
+      "path": "specs/004-photoshooting/validation.md",
+      "bytes": 4448,
+      "sha256": "ba5ca388bb84c144d6b3b209490308c374bc78fabb376d9862971c9b49867bf0"
+    },
+    {
+      "path": "specs/005-detailing-garage/checklists/requirements.md",
+      "bytes": 540,
+      "sha256": "a51d2744976ffe70ee23b040f65753553857a23531aedb0d447af1db20311852"
+    },
+    {
+      "path": "specs/005-detailing-garage/contracts/photo-quality.md",
+      "bytes": 614,
+      "sha256": "23eaf2382dbfcccface3c4946ece9327d8c90497b4f508bf1fdc48415ed1c7a0"
+    },
+    {
+      "path": "specs/005-detailing-garage/data-model.md",
+      "bytes": 713,
+      "sha256": "53466a9e4282a390f7a7288ffedc77d6d43844e8dd4e2799d857f3eedb84d2bc"
+    },
+    {
+      "path": "specs/005-detailing-garage/plan.md",
+      "bytes": 2438,
+      "sha256": "9e0366f6b12a2aaef0a97a631dac56b8ae686236f1f98b6dfd31dd4571b64f2e"
+    },
+    {
+      "path": "specs/005-detailing-garage/quickstart.md",
+      "bytes": 588,
+      "sha256": "85d4e5a91683a1c25a140d0a58544b5113dc2d707d148c9f1bea13e60fa058ef"
+    },
+    {
+      "path": "specs/005-detailing-garage/research.md",
+      "bytes": 1818,
+      "sha256": "0940ff403346a604cc153c9a70c40942d6a9aea5f526a98add4a749fe5688aba"
+    },
+    {
+      "path": "specs/005-detailing-garage/spec.md",
+      "bytes": 4288,
+      "sha256": "23c416d40190c4a204154d5413edb804a4e090cc168f92a477a2705787b4614a"
+    },
+    {
+      "path": "specs/005-detailing-garage/tasks.md",
+      "bytes": 2103,
+      "sha256": "159e7965b863617c19e66900f7b2f3960930f8bd43201295556ddecd6793db55"
+    },
+    {
+      "path": "specs/005-detailing-garage/validation.md",
+      "bytes": 3990,
+      "sha256": "1074d8539e9b270891cc1eed83e99c3ccc42e4469b357efe141c2bb14a83b1ff"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/checklists/requirements.md",
+      "bytes": 350,
+      "sha256": "fad5228582d68280a769bddb9e4a65c0f88dbdc43cd043d886e1b31596b8fc35"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/contracts/rendering.md",
+      "bytes": 590,
+      "sha256": "2f3fff4819779aef788ff7eb91d9a9b5f4f4ae4b85bb7026404c02c15afe945f"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/data-model.md",
+      "bytes": 642,
+      "sha256": "cb4ca578e1c8a982b759772c3bacbea72f6e69e883c04770c21438724e841945"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/plan.md",
+      "bytes": 2288,
+      "sha256": "6f8831525ef3743c080b279934a004774124f2d957ef8c29c440f4afb39252f6"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/quickstart.md",
+      "bytes": 580,
+      "sha256": "1e5260825a4212c9afbf5f8064233d2afe1889dd51f2b4f5f60ea13f345c98ba"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/research.md",
+      "bytes": 1106,
+      "sha256": "3e3379dda662e77a829f65e97e304f36de223025740b789a03b46b9980f068d6"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/spec.md",
+      "bytes": 4267,
+      "sha256": "e62d03004519e6f56a9f20e4787f01472afea7b670987702139c0aecb1272bd2"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/tasks.md",
+      "bytes": 1869,
+      "sha256": "be6e6751f2a0adbc25ab9f2785dcb4eb2648eaf9f75a8b59de0c6dbf80c4d662"
+    },
+    {
+      "path": "specs/006-luxury-photo-rendering/validation.md",
+      "bytes": 4723,
+      "sha256": "6d1f7f95f6cef08e516f41c0fdbd7c4707d0048e4f554b9a035d5532f1cfca1a"
+    },
+    {
+      "path": "specs/007-offline-photo-render/checklists/requirements.md",
+      "bytes": 380,
+      "sha256": "ee74ea59de7ba27743576335d3196582f270563e33c44751ac703eab4db7bc0e"
+    },
+    {
+      "path": "specs/007-offline-photo-render/contracts/rendering.md",
+      "bytes": 1047,
+      "sha256": "6e83cef2aba498d5d108907fafef7c6d4d3ba1fe8b35533f1001182e40e12244"
+    },
+    {
+      "path": "specs/007-offline-photo-render/data-model.md",
+      "bytes": 925,
+      "sha256": "290f627cb3e3a9c0bbf77e3b6d1a03c757ab92fef3ad188909cb5aba7acb7367"
+    },
+    {
+      "path": "specs/007-offline-photo-render/plan.md",
+      "bytes": 3580,
+      "sha256": "2ac7fc4b2ff5aa3be6e5bc71c9678f45613652cf0727c0e81e6e13b982505326"
+    },
+    {
+      "path": "specs/007-offline-photo-render/quickstart.md",
+      "bytes": 807,
+      "sha256": "fad2976aeb6935f6913dfd738e1786c8eeb023c365a4b179a85675fd2a2e6c38"
+    },
+    {
+      "path": "specs/007-offline-photo-render/research.md",
+      "bytes": 1337,
+      "sha256": "ed6c5f5e12cf66cddd945cfbc1b79a09489b65d100b8c9aa9c8507f038d24947"
+    },
+    {
+      "path": "specs/007-offline-photo-render/spec.md",
+      "bytes": 5383,
+      "sha256": "3f3ebe1bf2d42314edb8e90329fd0e549a6a115d0606a1bb12c4a0cd41fd4dbb"
+    },
+    {
+      "path": "specs/007-offline-photo-render/tasks.md",
+      "bytes": 2059,
+      "sha256": "f0efd18ea254d3edd77f1242e950d702c5cb5de74c075283c9f8f1ed10744b99"
+    },
+    {
+      "path": "specs/007-offline-photo-render/validation.md",
+      "bytes": 6996,
+      "sha256": "b1a5cf91dee4be249c42a1456b814089df7afd30a765725510d9748973ec759d"
+    },
+    {
+      "path": "specs/README.md",
+      "bytes": 679,
+      "sha256": "9e52761ed86101778ee938d078f5e73e6f889470af9581f98cde61cce1553863"
+    },
+    {
+      "path": "src/App.tsx",
+      "bytes": 159855,
+      "sha256": "39c379e8cf1e962af74a793f2953cc3831cf7aa4a81ea15f237c3305c4e187bf"
+    },
+    {
+      "path": "src/components/AiLiveryCreativeStudio.tsx",
+      "bytes": 72424,
+      "sha256": "5fdeb58bc676a6377860e0829133978adab4446d69233aeef92554c76bb5cf8c"
+    },
+    {
+      "path": "src/components/BlenderToolPanels.tsx",
+      "bytes": 116274,
+      "sha256": "fabdc1d972d535fffef540e98d043da6c0a09760d5dd81715cded5d6f94596a4"
+    },
+    {
+      "path": "src/components/EmergencyLightsPanel.tsx",
+      "bytes": 10621,
+      "sha256": "c5e5201c55d5139c765a101f28544d34839e408818aac9f5a46623f75995022c"
+    },
+    {
+      "path": "src/components/ImportExportPanel.tsx",
+      "bytes": 10316,
+      "sha256": "f5d1ed646f4889352a9a77b7755e86bf2090aa890777eb9379a0061411bb7e86"
+    },
+    {
+      "path": "src/components/MaterialShaderEditor.tsx",
+      "bytes": 13797,
+      "sha256": "12ae261f47f0f02dd4e41b09677807327a061269a93f245af66f00b4cd11f997"
+    },
+    {
+      "path": "src/components/OfflinePhotoRender.tsx",
+      "bytes": 5005,
+      "sha256": "284aace5a4b4ceca5f23dd0d8ade58aa5d6283fc4dcfe5a949605c54a8d18b62"
+    },
+    {
+      "path": "src/components/PartsAndRigPanel.tsx",
+      "bytes": 13539,
+      "sha256": "6092ac4550117d29fbf060139c25a053261b39d3dcbe30d782368f18c3948b04"
+    },
+    {
+      "path": "src/components/PhotoStudioPanel.tsx",
+      "bytes": 5851,
+      "sha256": "32df91858dc2af1db5ca570a361c4b3bd4a26cd62ad7d60cf0fec52e44105aeb"
+    },
+    {
+      "path": "src/components/ReadyToPaintExportDialog.tsx",
+      "bytes": 7960,
+      "sha256": "7dc6717005a939ee40999ed520463fecc281ed39fb70b938b881f6c83d7ab847"
+    },
+    {
+      "path": "src/components/ResizablePanels.tsx",
+      "bytes": 8945,
+      "sha256": "62c325f6ae535aa673c3d4bb117072e7fda5c9a0025956894047130647420313"
+    },
+    {
+      "path": "src/components/SurfaceMaterialControls.tsx",
+      "bytes": 4338,
+      "sha256": "c021e1ba047adc9ec410e1ec5080387c5e9050451cd379340a0ea0a617a21b3a"
+    },
+    {
+      "path": "src/components/UvMapStudio.tsx",
+      "bytes": 12752,
+      "sha256": "9727d9ea9e66ed195513917f27879580153797874065b97f7063b30b3aed7c64"
+    },
+    {
+      "path": "src/components/Viewport3D.tsx",
+      "bytes": 65970,
+      "sha256": "458e0283dd84a10b5951bfcd7e83416ba923e1e42d8b98a55952bb40232971a1"
+    },
+    {
+      "path": "src/components/VisualUvEditor.tsx",
+      "bytes": 16394,
+      "sha256": "2b02ce9ba223eebf21e0f692944232207a52f5c6327c5f769f63b17291d4ee43"
+    },
+    {
+      "path": "src/hooks/useLiveryTexture.ts",
+      "bytes": 1595,
+      "sha256": "2709c0fc224d4fad1957ac6a8e7b53c360420084a69a97944ec8b4b21197092c"
+    },
+    {
+      "path": "src/index.css",
+      "bytes": 2456,
+      "sha256": "7c4b4b6dd51b40d4a1078c5da63ab7d6215b0ba0da22ec8d12197a15c23da4b9"
+    },
+    {
+      "path": "src/main.tsx",
+      "bytes": 159,
+      "sha256": "30d02ee59cb6576973dea4368093b2dcae692a40668f288fdbc66a114873fcd3"
+    },
+    {
+      "path": "src/three/emergencyBloom.ts",
+      "bytes": 4436,
+      "sha256": "92e4e668ff1f284a0c4c604c7e1e898b13b7791f729274256355e9be07e6275f"
+    },
+    {
+      "path": "src/three/emergencyEmitterRegions.ts",
+      "bytes": 4549,
+      "sha256": "78aef227d20035f4b47a0fa102cd096689432bc0a712da7255a5508172885087"
+    },
+    {
+      "path": "src/three/emergencyLights.test.ts",
+      "bytes": 7605,
+      "sha256": "0248d23e1b63f2ebe1a48e5a0efd04c628c893b65960d1421a5966fce54b83e9"
+    },
+    {
+      "path": "src/three/emergencyLights.ts",
+      "bytes": 3911,
+      "sha256": "5c4dd53e7d7c067457129681749c9efbb304807251f4097610eddc25c3f6f6b0"
+    },
+    {
+      "path": "src/three/emergencyPlayback.test.ts",
+      "bytes": 7345,
+      "sha256": "2499823eb9d7139a14e8b9bfe37f21060ae9a8beb27b1ecdd0ace8ef698700b4"
+    },
+    {
+      "path": "src/three/emergencyPlayback.ts",
+      "bytes": 7366,
+      "sha256": "4823a47f2fee237cf502917a84c0ef85a3dc7d36f6050b7a0ed3f100c218c299"
+    },
+    {
+      "path": "src/three/gltfImport.ts",
+      "bytes": 2743,
+      "sha256": "426fb8f1d322a83443ae2f98e98488c4940990d4e213c5d4709ddd3e71b86569"
+    },
+    {
+      "path": "src/three/offlinePhotoSnapshot.test.ts",
+      "bytes": 5159,
+      "sha256": "e1847a0bc640478d983c551aea8bef6f4a594a24fc0775d8861e572bb168bbe6"
+    },
+    {
+      "path": "src/three/offlinePhotoSnapshot.ts",
+      "bytes": 15663,
+      "sha256": "6ce7dc0491223da38d333bc7ff613023c67d81edec191a23f6a3968b9982887e"
+    },
+    {
+      "path": "src/three/photoFloorReflection.ts",
+      "bytes": 4221,
+      "sha256": "4c8525f62051f406551aa6ff0e46a622859ae9ec2ace05e142974cde41889618"
+    },
+    {
+      "path": "src/three/photoLook.ts",
+      "bytes": 6618,
+      "sha256": "2c3f010db1fa5b871a8236c33329e19aa60ce3e1d84cf52e5c569f9c40418f69"
+    },
+    {
+      "path": "src/three/photoOcclusion.ts",
+      "bytes": 5369,
+      "sha256": "b95c6c098fbf7316f5480e156eb819f119f76c60f691b6927e6c74b210ee1429"
+    },
+    {
+      "path": "src/three/photoStage.ts",
+      "bytes": 14817,
+      "sha256": "513fa7e5b361851e74fc9c5c9c7df4e7a7b39e8cf261025de92da2ba2a9ab5cb"
+    },
+    {
+      "path": "src/three/photoStudio.test.ts",
+      "bytes": 15691,
+      "sha256": "e8a00f575fd440ee02661dda5e5314f14751390168ec85d25ecd2d54fe6ea643"
+    },
+    {
+      "path": "src/three/photoStudio.ts",
+      "bytes": 5766,
+      "sha256": "0aafada77eb2985c6c37697431e3276d478e0f390a3a76918cf7ef4d9d82c6f0"
+    },
+    {
+      "path": "src/three/proceduralTextures.ts",
+      "bytes": 33834,
+      "sha256": "7ff2a9b93fe463176ba5fc3b0e8a4e1ff94ac2334260b7bc392def98ea81096c"
+    },
+    {
+      "path": "src/three/sceneExport.test.ts",
+      "bytes": 4170,
+      "sha256": "c1889ebb54f609530bc354be1e438fdff34dc1ccb53cf14ea740c1699cd1fedd"
+    },
+    {
+      "path": "src/three/sceneExport.ts",
+      "bytes": 3034,
+      "sha256": "3c887da882b8f0ebdffe49e51d9fe813efa394345e57b425178f8a2362743c40"
+    },
+    {
+      "path": "src/three/textureMaterials.test.ts",
+      "bytes": 14497,
+      "sha256": "dbac3d467a4cdcf583a38ff9104d53ed6eba9800cf72bd73b3cd0c3107b08b71"
+    },
+    {
+      "path": "src/three/textureMaterials.ts",
+      "bytes": 3468,
+      "sha256": "bec70b8558c633aa78091638896f4f10d295aa4333ce9cdff5624c3114ee5905"
+    },
+    {
+      "path": "src/three/uvDraft.test.ts",
+      "bytes": 1332,
+      "sha256": "a6247c496043a163be106a2fe49183f9a107aa573b23d800c1c8e8d17cdc426c"
+    },
+    {
+      "path": "src/three/uvDraft.ts",
+      "bytes": 1259,
+      "sha256": "d49220fa87c191fccfb8f1c57ee999ad6bee71fcc5c0d0a66aa06e2d413ebe9a"
+    },
+    {
+      "path": "src/three/vehicleBuilder.ts",
+      "bytes": 35291,
+      "sha256": "8fbc3495e9415e10b15872abe99ab77013cd94644f13f02d3112e915804c8bde"
+    },
+    {
+      "path": "src/utils/advancedUv.test.ts",
+      "bytes": 2498,
+      "sha256": "9a62250e0b9f2fd1033f346c9c6067eaf142f7b001892a1df608536ead81e08a"
+    },
+    {
+      "path": "src/utils/advancedUv.ts",
+      "bytes": 2591,
+      "sha256": "1af5d57cde09a186841c4ec827e56ebf076778e0fe8a95b41bb3d21e7b4e176a"
+    },
+    {
+      "path": "src/utils/advancedUvClient.ts",
+      "bytes": 1898,
+      "sha256": "1eddac709c1c33f83a5149e228f169d0a6b462e190d9ed1e286036ba2973c23d"
+    },
+    {
+      "path": "src/utils/blenderMeshOps.ts",
+      "bytes": 18432,
+      "sha256": "81ff44d75b34b6fe1552d2895282cac45667d8fea943b22ef290331acf1af9ba"
+    },
+    {
+      "path": "src/utils/emergencyAppearance.test.ts",
+      "bytes": 5025,
+      "sha256": "191109fba0e4df53ee4b039e50b9604cba51d084c7a53d5d0df58ba358559b73"
+    },
+    {
+      "path": "src/utils/emergencyLights.test.ts",
+      "bytes": 4828,
+      "sha256": "976d7747325ffda8935fd1261b5a621190ebca529ce33b13121367eef13657fe"
+    },
+    {
+      "path": "src/utils/emergencyLights.ts",
+      "bytes": 15903,
+      "sha256": "59e22a6c9d35d7e113f2570c331a46354de9d5f821d1b72492cfdc9c39e03d05"
+    },
+    {
+      "path": "src/utils/emergencyLightsClient.ts",
+      "bytes": 3183,
+      "sha256": "b2e7a292bef1539498d1f37e0ce85a5c70be809768803a9d0041aececfa10e65"
+    },
+    {
+      "path": "src/utils/emergencyMeta.test.ts",
+      "bytes": 2306,
+      "sha256": "89e15e407852466c943082e7d24f16bb18ea8abad3acaa97655f1f939ec25570"
+    },
+    {
+      "path": "src/utils/emergencyMeta.ts",
+      "bytes": 8458,
+      "sha256": "2d76654c765b5163e0d26ac5178685b7142b46c77bb6083cf89797a8dcfb1042"
+    },
+    {
+      "path": "src/utils/emergencyPatch.test.ts",
+      "bytes": 2056,
+      "sha256": "2a23ed6b722aa8447c2841e88d76afad1529fac0c5c7ac7fad3ef8ee2bdc2056"
+    },
+    {
+      "path": "src/utils/emergencyPlayback.test.ts",
+      "bytes": 3180,
+      "sha256": "cac953bb043b2d57b3a633fc2d3d37033ce85b8a52ab7c6fafaf04da6ad96d25"
+    },
+    {
+      "path": "src/utils/emergencyPlayback.ts",
+      "bytes": 1666,
+      "sha256": "5347a7cb677f001a90e3329f06ad1dadc09b746ace3440b33fe3f01986ed07ba"
+    },
+    {
+      "path": "src/utils/emergencyShades.test.ts",
+      "bytes": 6579,
+      "sha256": "abde5861929257be194d209e79f94e9c16c24de83f04d5da22d7036af939f2bf"
+    },
+    {
+      "path": "src/utils/emergencyTextureOwnership.test.ts",
+      "bytes": 1776,
+      "sha256": "c49abb0d80cb2690b03e791e82d538470de25edb555f5edb0ccba5c4ecb37cdf"
+    },
+    {
+      "path": "src/utils/liveryKnowledgeLibrary.ts",
+      "bytes": 61218,
+      "sha256": "fcd7d823c560f6df90c40a4b6b5dfb99833a8a3839799b7c0efc8395cf825b97"
+    },
+    {
+      "path": "src/utils/liveryUvMapper.ts",
+      "bytes": 72987,
+      "sha256": "3853c854092a78bf96a495d7bec91d03e0af8df4d28ca4886ba1c371c264baa7"
+    },
+    {
+      "path": "src/utils/offlinePhoto.test.ts",
+      "bytes": 5197,
+      "sha256": "2119cfb8666bd208724615600ce95bf1ae4ac78efc22f8c3316a1ca25c4be4aa"
+    },
+    {
+      "path": "src/utils/offlinePhoto.ts",
+      "bytes": 7629,
+      "sha256": "19ee60dc315c9b648c7f8db90f2b7092f6527e673d964dc5916673130a23a7d6"
+    },
+    {
+      "path": "src/utils/offlinePhotoClient.ts",
+      "bytes": 1431,
+      "sha256": "13af069644f24910c43184f380645c9d30a6fa0035b3ab608959c4e56ede77bd"
+    },
+    {
+      "path": "src/utils/photoStudio.test.ts",
+      "bytes": 2529,
+      "sha256": "214fa0c8bc6a6358aa6727fdb32e47944e5b6c22dbd7bb2e0fe04c297c83c497"
+    },
+    {
+      "path": "src/utils/photoStudio.ts",
+      "bytes": 2568,
+      "sha256": "1e9a28c2add7c2db74295083b56be2370fd41153d2adf4b3272e293fe533ef5e"
+    },
+    {
+      "path": "src/utils/pngEncoding.test.ts",
+      "bytes": 1213,
+      "sha256": "c94682312b9e410075ddcc57b868832b9a83ec6884d7e460bf6ddb751a86a1ff"
+    },
+    {
+      "path": "src/utils/pngEncoding.ts",
+      "bytes": 1856,
+      "sha256": "65bb68cd3279b7eac4bf5af4bbec86880798baff71c5c622dc563db434c79703"
+    },
+    {
+      "path": "src/utils/rageFormats.test.ts",
+      "bytes": 31805,
+      "sha256": "1a20b1f74468fa70c3a9e076234e12bdc744c020e90f46e4745dbd10b24c3fe8"
+    },
+    {
+      "path": "src/utils/rageFormats.ts",
+      "bytes": 26697,
+      "sha256": "d5ec11ee11c226c8ca8f3bbc9fc0918db926b5635533481c51f3ee6cef3c13a0"
+    },
+    {
+      "path": "src/utils/readyToPaint.test.ts",
+      "bytes": 6181,
+      "sha256": "49846ea94b792089e17a6f375fb56cc9c5d29ec9d65122e0419b865260137301"
+    },
+    {
+      "path": "src/utils/readyToPaint.ts",
+      "bytes": 6592,
+      "sha256": "867ea63563f4a80478c9a0c02fa871565e8b51e7a65e67ecc4b4400d64910ba1"
+    },
+    {
+      "path": "src/utils/readyToPaintClient.ts",
+      "bytes": 5424,
+      "sha256": "646296eecb7f5f8058a3638e9d3667d64b38bb772bfc0432e140d8e919cd1883"
+    },
+    {
+      "path": "src/utils/rsc7BinaryParser.test.ts",
+      "bytes": 20661,
+      "sha256": "2e31dac37b9943ef97284be74f269521f14d94243abfa4069d866726d80f0e51"
+    },
+    {
+      "path": "src/utils/rsc7BinaryParser.ts",
+      "bytes": 111856,
+      "sha256": "bc2b398836040ff23d6619e80403aec3ab5706fc6c7ddc7bd83e622778669ac6"
+    },
+    {
+      "path": "src/utils/rsc7Geometry.ts",
+      "bytes": 3692,
+      "sha256": "2b4a38a51b531aad297cd330efd4f08ece2b2b8d3ac7ee5c010639b43673e75a"
+    },
+    {
+      "path": "src/utils/surfaceTextures.test.ts",
+      "bytes": 3387,
+      "sha256": "0dd9b31138785570d4422a86f38d0274a752884b6508d304841ba016d21e7a86"
+    },
+    {
+      "path": "src/utils/surfaceTextures.ts",
+      "bytes": 2772,
+      "sha256": "77025e5a03617844779f0a35b4d2895899e913de514c1ae1c8d4860086866c09"
+    },
+    {
+      "path": "src/utils/textureBinding.test.ts",
+      "bytes": 3121,
+      "sha256": "4b2c395215702f9aafcf3ccc31858a96a6d2e49156af7a58469bb31735348c41"
+    },
+    {
+      "path": "src/utils/textureBinding.ts",
+      "bytes": 1609,
+      "sha256": "7e5a8ba4511954b982399f68d6381a9708e782128f686dd59674acebaf7ccdb7"
+    },
+    {
+      "path": "src/utils/uvGeometryAudit.ts",
+      "bytes": 7888,
+      "sha256": "0f7828f1eda8546b65e77ba3c9a71986ba059d5c87b70d97817cb60f7886f0ad"
+    },
+    {
+      "path": "src/utils/uvTemplateRenderer.ts",
+      "bytes": 7924,
+      "sha256": "cda62ff76c99b421ebc0561b918b825ab58480eae7aa45d5ed22f3dea11f5cc4"
+    },
+    {
+      "path": "src/utils/uvTopology.test.ts",
+      "bytes": 21478,
+      "sha256": "c46097446d45585ef1f3a38170ffa33099ccc50f5bfb0a410798fcabd4b44ba3"
+    },
+    {
+      "path": "src/utils/uvTopology.ts",
+      "bytes": 11942,
+      "sha256": "aeae6c7a4f331ef704adf9cc4a1010190d0ac467e6bfef2f7294f2b4ce3bc9a0"
+    },
+    {
+      "path": "src/utils/vehicleImportClient.ts",
+      "bytes": 2430,
+      "sha256": "0d2ad30fb135a188670fa35364ef9df03f3928b4cdfdf6b3c2b128fd35a5fec9"
+    },
+    {
+      "path": "src/utils/vehiclePresets.ts",
+      "bytes": 9193,
+      "sha256": "053bc732095edf436dd2545c73beaadbbcd344abedbafc90180ccbff384b744c"
+    },
+    {
+      "path": "src/utils/vehicleTextureAlpha.test.ts",
+      "bytes": 4102,
+      "sha256": "b7033ebbee43bf7d8caf725c4456313779b2c0515db999b9191c3ac5f3243f20"
+    },
+    {
+      "path": "src/utils/vehicleTextureAlpha.ts",
+      "bytes": 1042,
+      "sha256": "543257d5b651311c8a80211b569c4bd9332201375080124fe1f3ca5fcff2e548"
+    },
+    {
+      "path": "src/utils/vehicleTextureMapping.ts",
+      "bytes": 1532,
+      "sha256": "04f51a28ee9a999a76ba5dac9b53f507c98c44a73b1783319b3bc76d209b287b"
+    },
+    {
+      "path": "src/utils/vehicleWheels.test.ts",
+      "bytes": 2923,
+      "sha256": "f958d20446fd2a3cef9eb01e797869728f0c9163de023751fe149d6dbca42c31"
+    },
+    {
+      "path": "src/utils/visualUv.test.ts",
+      "bytes": 3090,
+      "sha256": "9ad6b85f93736002a807fdfc4afff858fa230e51cbe40b571063a2336f7a4d71"
+    },
+    {
+      "path": "src/utils/visualUv.ts",
+      "bytes": 6235,
+      "sha256": "9f100307185b0286d808ef1beb9812fa69bba9ad35c73da0db9d22960179b05f"
+    },
+    {
+      "path": "src/utils/yftMeshParser.ts",
+      "bytes": 69478,
+      "sha256": "749baa8b7cd3473c85690ac7756c1e7f9df90f4f6c322bd117920098be2b80b9"
+    },
+    {
+      "path": "src/workers/vehicleImport.worker.ts",
+      "bytes": 2117,
+      "sha256": "d0618005917e2b3aaeac25c3d0614f0afebf287bb9973a8c93f2f95807318ec8"
+    },
+    {
+      "path": "tests/server.test.ts",
+      "bytes": 10575,
+      "sha256": "f4636521ed366acc9cb9760840879ac7ec141ec598cab3f2d4d0079bb20fea35"
+    },
+    {
+      "path": "tools/AssetExportCli/AssetExportCli.csproj",
+      "bytes": 429,
+      "sha256": "ec2610f2c323b1e494e53e9566911577a1e13d2d1a8986b4b4c9bd27b2486f45"
+    },
+    {
+      "path": "tools/AssetExportCli/EmbeddedTextureLayout.cs",
+      "bytes": 715,
+      "sha256": "b93a5f26cf672fdb3eb71e96d2681c673d9e62fd65b52d8b12ee14b9e192dd6f"
+    },
+    {
+      "path": "tools/AssetExportCli/EmergencyLightLayout.cs",
+      "bytes": 1836,
+      "sha256": "a949fb22827841af5d5d851579a89a1cb9f692008094c00ebabea1c0dbfd4715"
+    },
+    {
+      "path": "tools/AssetExportCli/NativeModelLayout.cs",
+      "bytes": 4631,
+      "sha256": "6b492c79f167b80ab551d2f872e0d40b4e6c76bf2d520bc6bb4ec779efbed58f"
+    },
+    {
+      "path": "tools/AssetExportCli/Program.cs",
+      "bytes": 12916,
+      "sha256": "cad833abe5952789b3a67767a333a6100fd14ec58c8af49a7fc09cec8df0a523"
+    },
+    {
+      "path": "tools/AssetExportCli/README.md",
+      "bytes": 2116,
+      "sha256": "094217c87b28be2dc21df0042acf125d84af4ae4fbcbd3d82c7dcb8d92b580ee"
+    },
+    {
+      "path": "tools/Directory.Build.props",
+      "bytes": 174,
+      "sha256": "bbd046451dfe6b85faa13f483b6e4b223ba5ac2edb407261238ac52172040e3b"
+    },
+    {
+      "path": "tools/photo-render/render.py",
+      "bytes": 28124,
+      "sha256": "71ca8a00d8bcf114c9ba8338611673bad431fce99936263da40a638e38e8f8d0"
+    },
+    {
+      "path": "tsconfig.json",
+      "bytes": 538,
+      "sha256": "6624845b5855cb0c547da44d56785371aaf4f77920440f93b685484456952468"
+    },
+    {
+      "path": "vite.config.ts",
+      "bytes": 742,
+      "sha256": "d88fe1b074cc07ca1f64617d5a6c88371a076201228bb08f95418133e9ffc590"
+    }
+  ]
+}

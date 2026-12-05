@@ -1,0 +1,412 @@
+import { config } from 'dotenv';
+import express from 'express';
+import type { ErrorRequestHandler } from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createServer as createViteServer } from 'vite';
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  adaptLayersToVehicleUvLayout,
+  analyzeAndReconstructReferencePhotos,
+  executeConversationalEditCommand,
+  generateUvAwareLiveryVariations,
+  searchLiveryKnowledgeLibrary,
+  type LiveryVariationSpec,
+} from './src/utils/liveryKnowledgeLibrary.ts';
+import type { VehicleUvLayoutAnalysis } from './src/utils/liveryUvMapper.ts';
+import { assetExportCapabilities, exportReadyToPaint } from './server/readyToPaintExport.ts';
+import { advancedUvRequest } from './server/advancedUvApi.ts';
+import { emergencyLightsRequest, emergencyLightsCapabilities } from './server/emergencyLights.ts';
+import { offlinePhotoRouter } from './server/offlinePhoto.ts';
+import { configureStudioCredits, creditErrorHandler } from './server/credits/index.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Match the documented local setup while keeping environment variables authoritative.
+config({ path: [path.join(__dirname, '.env.local'), path.join(__dirname, '.env')], quiet: true });
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey.trim().length < 10) {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+async function startServer() {
+  const app = express();
+  const billing = await configureStudioCredits(app);
+  const billOperation = billing?.guard || ((_req, _res, next) => next());
+  app.use(express.json({ limit: '25mb', verify: (req: express.Request, _res, bytes) => { if (billing) req.studioRawBody = Buffer.from(bytes); } }));
+  app.use('/api/photo-render', offlinePhotoRouter(billing));
+
+  let vehicleExportBusy = false;
+  app.get('/api/emergency-lights/capabilities', async (_req, res) => res.json(await emergencyLightsCapabilities()));
+  app.post('/api/emergency-lights', express.raw({ type: 'application/zip', limit: '96mb' }), billOperation, async (req, res) => {
+    if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
+    vehicleExportBusy = true;
+    try {
+      if (!Buffer.isBuffer(req.body)) throw new Error('Expected an Emergency Lights ZIP request.');
+      const result = await emergencyLightsRequest(req.body);
+      if ('inspection' in result) res.json(result.inspection);
+      else { res.setHeader('Content-Disposition', 'attachment; filename="emergency_lights_vehicle.zip"'); res.type('application/zip').send(Buffer.from(result.bytes)); }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Unsupported emergency light modification.';
+      res.status(422).json({ error: reason, modelChanged: false, unsupportedModifications: [reason] });
+    } finally { vehicleExportBusy = false; }
+  });
+  app.get('/api/vehicle-export/capabilities', async (_req, res) => res.json(await assetExportCapabilities()));
+  app.post('/api/advanced-uv', express.raw({ type: 'application/zip', limit: '96mb' }), billOperation, async (req, res) => {
+    if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
+    vehicleExportBusy = true;
+    try {
+      if (!Buffer.isBuffer(req.body)) throw new Error('Expected a ZIP native UV request.');
+      const result = await advancedUvRequest(req.body);
+      if ('inspection' in result) res.json(result.inspection);
+      else res.type('application/zip').send(Buffer.from(result.bytes));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Unsupported native UV operation.';
+      res.status(422).json({ error: reason, unsupportedModifications: [reason], modelChanged: false });
+    } finally { vehicleExportBusy = false; }
+  });
+  app.post('/api/vehicle-export', express.raw({ type: 'application/zip', limit: '96mb' }), billOperation, async (req, res) => {
+    if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle export is running. Try again shortly.' }); return; }
+    vehicleExportBusy = true;
+    try {
+      if (!Buffer.isBuffer(req.body)) throw new Error('Expected a ZIP export request.');
+      const result = await exportReadyToPaint(req.body);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.send(Buffer.from(result.bytes));
+    } catch (error) {
+      res.status(422).json({ error: error instanceof Error ? error.message : 'Native asset export failed. No vehicle was exported.' });
+    } finally { vehicleExportBusy = false; }
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', aiMode: getGeminiClient() ? 'gemini' : 'uv_knowledge_engine' });
+  });
+
+  // 1. Semantic Search over Livery Knowledge Library
+  app.post('/api/ai/library-search', (req, res) => {
+    const query = String(req.body?.query || '');
+    const category = req.body?.category || 'all';
+    const results = searchLiveryKnowledgeLibrary(query, category);
+    res.json({ results });
+  });
+
+  // 2. Multi-Variation UV-Aware AI Livery Generator
+  app.post('/api/ai/livery', billOperation, async (req, res) => {
+    const prompt = String(
+      req.body?.prompt ||
+        'Generate a realistic Slovak police livery for this vehicle, using modern blue, yellow, and white graphics.'
+    );
+    const vehicleName = String(req.body?.vehicleName || 'kodiaqpz_hi');
+    const uvAnalysis = (req.body?.uvAnalysis || null) as VehicleUvLayoutAnalysis | null;
+
+    const baseline = generateUvAwareLiveryVariations(prompt, vehicleName, uvAnalysis);
+    const ai = getGeminiClient();
+
+    if (!ai) {
+      return res.json({
+        source: 'uv_knowledge_engine',
+        spec: baseline.variations[0],
+        variations: baseline.variations,
+        retrievedReferences: baseline.retrievedReferences,
+      });
+    }
+
+    try {
+      const refContext = baseline.retrievedReferences
+        .map(
+          (r) =>
+            `- ${r.entry.title} (${r.entry.agency}): Base ${r.entry.baseCoatHex}, Stripe ${r.entry.secondaryCoatHex}, Palette: ${r.entry.colorPalette.map((c) => `${c.name}=${c.hex}`).join(', ')}`
+        )
+        .join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents: `Design 3 distinct, editable automotive UV livery variations for vehicle "${vehicleName}" based on user prompt: "${prompt}".
+Retrieved Reference Library Specifications:
+${refContext}
+
+Ensure each variation includes 4 to 5 layers with valid types ('stripe', 'battenburg', 'hood_wrap', 'roof_wrap', 'door_number', 'text_decal', 'chevron_rear', 'gradient_fade', 'sponsor_stack'), hex colors (#RRGGBB), and crisp un-mirrored callsign text.`,
+        config: {
+          systemInstruction:
+            'You are a lead automotive livery designer for FiveM and 3D Vehicle Studio. Separate AI design layout from deterministic UV texture baking by returning structured editable layers.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              variations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    variationId: { type: Type.STRING },
+                    variationLabel: { type: Type.STRING },
+                    styleBadge: { type: Type.STRING },
+                    liveryTitle: { type: Type.STRING },
+                    rationale: { type: Type.STRING },
+                    baseCoatHex: { type: Type.STRING },
+                    secondaryCoatHex: { type: Type.STRING },
+                    pearlescentHex: { type: Type.STRING },
+                    metalness: { type: Type.NUMBER },
+                    roughness: { type: Type.NUMBER },
+                    layers: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          id: { type: Type.STRING },
+                          name: { type: Type.STRING },
+                          type: { type: Type.STRING },
+                          u: { type: Type.NUMBER },
+                          v: { type: Type.NUMBER },
+                          width: { type: Type.NUMBER },
+                          height: { type: Type.NUMBER },
+                          rotation: { type: Type.NUMBER },
+                          color: { type: Type.STRING },
+                          secondaryColor: { type: Type.STRING },
+                          text: { type: Type.STRING },
+                          subtext: { type: Type.STRING },
+                          opacity: { type: Type.NUMBER },
+                          blendMode: { type: Type.STRING },
+                        },
+                        required: [
+                          'id',
+                          'name',
+                          'type',
+                          'u',
+                          'v',
+                          'width',
+                          'height',
+                          'rotation',
+                          'color',
+                          'secondaryColor',
+                          'text',
+                          'subtext',
+                          'opacity',
+                          'blendMode',
+                        ],
+                      },
+                    },
+                  },
+                  required: [
+                    'variationId',
+                    'variationLabel',
+                    'styleBadge',
+                    'liveryTitle',
+                    'rationale',
+                    'baseCoatHex',
+                    'secondaryCoatHex',
+                    'pearlescentHex',
+                    'metalness',
+                    'roughness',
+                    'layers',
+                  ],
+                },
+              },
+            },
+            required: ['variations'],
+          },
+        },
+      });
+
+      const rawText = response.text;
+      if (rawText) {
+        const parsed = JSON.parse(rawText) as { variations?: LiveryVariationSpec[] };
+        if (parsed.variations && parsed.variations.length > 0) {
+          const adaptedVariations: LiveryVariationSpec[] = parsed.variations.map((v, idx) => ({
+            ...v,
+            referencedEntryIds: baseline.retrievedReferences.map((r) => r.entry.id),
+            layers: adaptLayersToVehicleUvLayout(
+              v.layers.map((l, lIdx) => ({
+                ...l,
+                id: l.id || `gemini_v${idx + 1}_l${lIdx + 1}`,
+                visible: true,
+                locked: false,
+                mirrorFlanks:
+                  l.type === 'stripe' ||
+                  l.type === 'battenburg' ||
+                  l.type === 'text_decal' ||
+                  l.type === 'door_number' ||
+                  l.type === 'gradient_fade',
+              })),
+              uvAnalysis
+            ),
+          }));
+
+          return res.json({
+            source: 'gemini-3.8-flash',
+            spec: adaptedVariations[0],
+            variations: adaptedVariations,
+            retrievedReferences: baseline.retrievedReferences,
+          });
+        }
+      }
+    } catch (_err) {
+      // Fallback to deterministic UV-aware variation generator on network/quota error
+    }
+
+    return res.json({
+      source: 'uv_knowledge_engine',
+      spec: baseline.variations[0],
+      variations: baseline.variations,
+      retrievedReferences: baseline.retrievedReferences,
+    });
+  });
+
+  // 3. Multimodal Reference-to-Livery Photo Analysis & Reconstruction
+  app.post('/api/ai/reference-analyze', billOperation, async (req, res) => {
+    const referenceTitle = String(
+      req.body?.referenceTitle || 'Slovak Police Patrol Reference Set'
+    );
+    const photoNames: string[] = Array.isArray(req.body?.photoNames)
+      ? req.body.photoNames.map(String)
+      : ['front_quarter.jpg', 'side_profile.jpg'];
+    let extractedHintText = String(req.body?.extractedHintText || '');
+    let dominantHexes: string[] = Array.isArray(req.body?.dominantHexes)
+      ? req.body.dominantHexes.map(String)
+      : [];
+    const imageDataUrls: string[] = Array.isArray(req.body?.imageDataUrls)
+      ? req.body.imageDataUrls.map(String)
+      : [];
+    const uvAnalysis = (req.body?.uvAnalysis || null) as VehicleUvLayoutAnalysis | null;
+
+    const ai = getGeminiClient();
+    if (ai && imageDataUrls.length > 0) {
+      try {
+        const parts: Array<
+          | { text: string }
+          | { inlineData: { mimeType: string; data: string } }
+        > = [];
+        for (const dataUrl of imageDataUrls.slice(0, 3)) {
+          const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+          if (match) {
+            parts.push({
+              inlineData: {
+                mimeType: match[1],
+                data: match[2],
+              },
+            });
+          }
+        }
+        if (parts.length > 0) {
+          parts.push({
+            text: 'Analyze these vehicle reference photographs. Extract dominant hex colors (#RRGGBB), visible agency/callsign text, and stripe pattern keywords.',
+          });
+          const visionRes = await ai.models.generateContent({
+            model: 'gemini-3.8-flash',
+            contents: { parts },
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  detectedCallsignText: { type: Type.STRING },
+                  dominantHexColors: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
+                  },
+                },
+                required: ['detectedCallsignText', 'dominantHexColors'],
+              },
+            },
+          });
+          if (visionRes.text) {
+            const parsed = JSON.parse(visionRes.text) as {
+              detectedCallsignText?: string;
+              dominantHexColors?: string[];
+            };
+            if (parsed.detectedCallsignText) {
+              extractedHintText += ` ${parsed.detectedCallsignText}`;
+            }
+            if (parsed.dominantHexColors && parsed.dominantHexColors.length >= 2) {
+              dominantHexes = parsed.dominantHexColors;
+            }
+          }
+        }
+      } catch (_err) {
+        // Proceed with deterministic photo analysis
+      }
+    }
+
+    const analysis = analyzeAndReconstructReferencePhotos(
+      referenceTitle,
+      photoNames,
+      extractedHintText,
+      dominantHexes,
+      uvAnalysis
+    );
+    res.json({ analysis });
+  });
+
+  // 4. Conversational AI Editing Assistant
+  app.post('/api/ai/edit-command', billOperation, async (req, res) => {
+    const command = String(req.body?.command || '');
+    const currentState = req.body?.currentState;
+    const referenceOrLibrarySpec = req.body?.referenceOrLibrarySpec || null;
+
+    if (!currentState || !Array.isArray(currentState.layers)) {
+      return res.status(400).json({ error: 'Missing currentState.layers' });
+    }
+
+    const result = executeConversationalEditCommand(
+      command,
+      currentState,
+      referenceOrLibrarySpec
+    );
+    res.json(result);
+  });
+
+  app.use(creditErrorHandler);
+  const handleApiError: ErrorRequestHandler = (err, req, res, next) => {
+    if (!req.path.startsWith('/api/')) return next(err);
+    const status = err.type === 'entity.too.large' ? 413 : err.status === 400 ? 400 : 500;
+    res.status(status).json({ error: status === 413 ? 'Request body is too large' :
+      status === 400 ? 'Invalid JSON request body' : 'Unable to process API request' });
+  };
+  app.use(handleApiError);
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  const host = process.env.HOST || '127.0.0.1';
+  const server = app.listen(port, host, () => {
+    console.log(`Skytool server listening on http://${host}:${port}`);
+  });
+  server.on('error', (err) => {
+    console.error('Unable to start studio server:', err.message);
+    process.exit(1);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Unable to initialize studio server:', err);
+  process.exit(1);
+});

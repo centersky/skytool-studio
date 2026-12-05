@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { createCanvas, ImageData } from '@napi-rs/canvas';
+import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
+import { inspectAdvancedUv, applyNativeUvEdits } from '../server/nativeUv.ts';
+import { exportReadyToPaint } from '../server/readyToPaintExport.ts';
+import { parseUploadedVehicleBuffer } from '../src/utils/yftMeshParser.ts';
+import { parseRsc7BinaryArchive } from '../src/utils/rsc7BinaryParser.ts';
+import { fingerprintVehicleGeometry, type ReadyToPaintRequest } from '../src/utils/readyToPaint.ts';
+import type { NativeUvEdit } from '../src/utils/advancedUv.ts';
+
+const [modelPath, dictionaryPath, companionPath] = process.argv.slice(2);
+if (!modelPath || !dictionaryPath) throw new Error('Usage: verify-advanced-uv.ts vehicle.yft vehicle.ytd [vehicle_hi.yft]');
+const ab = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+const models = await Promise.all([modelPath, ...(companionPath ? [companionPath] : [])].map(async file => ({ name: path.basename(file), bytes: new Uint8Array(await readFile(file)) })));
+const snapshots = models.map(model => model.bytes.slice());
+const source = await parseUploadedVehicleBuffer(models[0].name, ab(models[0].bytes));
+const inspection = await inspectAdvancedUv(models);
+const target = source.uvLayoutAnalysis!.paintableTextureTargets!.find(target => inspection.components.some(component => !component.unsupported.length && component.targets.includes(target.textureName) && component.texture !== target.textureName))!;
+assert.ok(target, 'No safe native paint assignment is available on this model');
+const edits: NativeUvEdit[] = models.map(model => {
+  const candidates = inspection.components.filter(component => component.model === model.name && !component.unsupported.length && component.targets.includes(target.textureName) && component.texture !== target.textureName);
+  const component = candidates.find(component => component.parts.length === 1 && component.parts[0] === 'bumper_f') || candidates.find(component => component.parts.length === 1) || candidates[0];
+  assert.ok(component, `No supported component in ${model.name}`);
+  const region = inspection.suggestedRegions[target.textureName]; assert.ok(region, 'No free target region is available');
+  return { model: model.name, componentId: component.id, targetTexture: target.textureName, projection: 'existing', region };
+});
+const edited = await applyNativeUvEdits(models, edits);
+models.forEach((model, index) => assert.deepEqual(model.bytes, snapshots[index], 'Original input was mutated'));
+edited.report.models.forEach(model => { assert.equal(model.allOtherResourceBytesPreserved, true); assert.equal(model.unchangedResourceSha256, model.outputUnchangedResourceSha256); assert.ok(Number(model.changedBytes) > 0); });
+const reopened = await parseUploadedVehicleBuffer(models[0].name, ab(edited.assets[0].bytes));
+const beforeTriangles = source.uvLayoutAnalysis!.paintableTextureTargets!.find(item => item.textureName === target.textureName)!.triangleCount;
+const afterTriangles = reopened.uvLayoutAnalysis!.paintableTextureTargets!.find(item => item.textureName === target.textureName)!.triangleCount;
+assert.ok(afterTriangles > beforeTriangles, 'The actual template did not include the newly assigned geometry');
+await assert.rejects(applyNativeUvEdits(models, [{ ...edits[0], componentId: 'unsupported-component' }]), /no longer exists/);
+const protectedComponent = inspection.components.find(component => component.unsupported.length);
+if (protectedComponent) await assert.rejects(applyNativeUvEdits(models, [{ ...edits[0], model: protectedComponent.model, componentId: protectedComponent.id }]), /protected|unsupported|shared/);
+const dictionaryBytes = new Uint8Array(await readFile(dictionaryPath));
+const dictionary = await parseRsc7BinaryArchive(path.basename(dictionaryPath), ab(dictionaryBytes));
+const texture = dictionary.textures.find(texture => texture.name.toLowerCase() === target.textureName.toLowerCase())!; assert.ok(texture?.rgbaPixels);
+const canvas = createCanvas(texture.width, texture.height); canvas.getContext('2d').putImageData(new ImageData(texture.rgbaPixels!, texture.width, texture.height), 0, 0);
+const files: Record<string, Uint8Array> = Object.fromEntries(models.map(model => [model.name, model.bytes]));
+files[path.basename(dictionaryPath)] = dictionaryBytes; files['paint.png'] = canvas.toBuffer('image/png');
+const request: ReadyToPaintRequest = { version: 1, mode: 'advanced_uv', nativeUvEdits: edits, activeModel: models[0].name,
+  models: models.map(model => model.name), dictionaries: [path.basename(dictionaryPath)], geometryFingerprint: await fingerprintVehicleGeometry(reopened.parts),
+  textures: [{ name: target.textureName, png: 'paint.png' }], templateBackground: 'white', templateResolution: 'original' };
+files['manifest.json'] = strToU8(JSON.stringify(request));
+const result = await exportReadyToPaint(zipSync(files, { level: 1 }));
+const output = unzipSync(result.bytes), report = JSON.parse(strFromU8(output['validation-report.json']));
+for (const asset of edited.assets) assert.deepEqual(output[asset.name], asset.bytes, 'Preview and exported YFT differ');
+assert.equal(report.mode, 'B_bounded_native_uv_edit'); assert.equal(report.nativeUv.independentReopen, 'passed');
+assert.equal(report.dictionaries[0].sourceTextures, report.dictionaries[0].exportedTextures);
+assert.equal(report.dictionaries[0].preservedTextures, report.dictionaries[0].sourceTextures - 1);
+for (const entry of report.dictionaries[0].textureInventory.filter((entry: { status: string }) => entry.status === 'preserved')) assert.equal(entry.sha256, entry.originalSha256);
+assert.equal(report.verification.openIV, 'not_run'); assert.equal(report.verification.fiveMRuntime, 'not_run');
+const destination = path.resolve(process.env.VERIFY_OUTPUT_DIR || '.local/advanced-uv-verification', path.basename(modelPath, '.yft'));
+await mkdir(destination, { recursive: true }); await writeFile(path.join(destination, result.filename), result.bytes);
+await writeFile(path.join(destination, 'report.json'), JSON.stringify({ completed: true, edits, beforeTriangles, afterTriangles, report }, null, 2));
+console.log(JSON.stringify({ completed: true, vehicle: models[0].name, edits, beforeTriangles, afterTriangles, sourceTextures: dictionary.textures.length,
+  preservedTextures: report.dictionaries[0].preservedTextures, independentReopen: report.nativeUv.independentReopen, destination }, null, 2));

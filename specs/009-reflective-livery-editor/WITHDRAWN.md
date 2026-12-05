@@ -1,0 +1,1 @@
+Withdrawn 2026-10-30 at user request. Reflective Livery Editor, preview, mask authoring, related verification source and native inspection additions removed. Prior Photoshooting and Emergency Lights retained. Earlier feature/validation documents remain historical and do not describe current available functionality.

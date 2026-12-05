@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)../.local/asset-export-obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

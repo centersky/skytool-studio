@@ -1,0 +1,2 @@
+# Quickstart
+npm run dev; visit localhost:3000. Switch through six top tabs. File imports; top-right account opens credits; bottom-right Export vehicle opens existing native export dialog, adjacent formats menu exposes all exports. UV Editor offers split view; Livery may toggle UV beside 3D. Resize dock and splitters. npm run verify:workspaces, verify:layout, verify:credits:browser and verify:studio-shell cover new UI and existing workflows. See validation.md for actual checks and limits.

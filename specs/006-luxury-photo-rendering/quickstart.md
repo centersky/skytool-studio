@@ -1,0 +1,2 @@
+# Validation
+Import actual RAV4/AMG; enter Photoshooting Garage, compare with supplied PNG. Inspect three diamonds, floor reflection parallax, contacts, cabinet details and natural paint/glass highlights. Save actual 3840x2160 PNG with/without beacons and rear/detail views. Compare effect enabled/disabled outputs, source/UV/material/image hashes, active draft and editor/exposure restoration. Check repeated stage switches, captures, limited GPU error, idle and owned resource cleanup. Run lint/unit/API/extended browser verification; retain examples and verify portable ZIP.
