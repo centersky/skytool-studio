@@ -10,11 +10,14 @@ export interface ReadyToPaintOptions {
   allowNewDictionary: boolean;
 }
 
-export function ReadyToPaintExportDialog({ targets, assets, activeTarget, editedSurfaceTargets = [], editedUvTargets = [], advancedEditCount = 0, onClose, onExport }: {
+export function ReadyToPaintExportDialog({ targets, assets, activeTarget, editedSurfaceTargets = [], editedUvTargets = [], advancedEditCount = 0, hasEmergencyDrafts = false, metaCount = 0, onExportFullVehicle, onClose, onExport }: {
   targets: PaintableTextureTarget[]; assets: OriginalVehicleAsset[]; activeTarget: string | null;
   editedSurfaceTargets?: string[];
   advancedEditCount?: number;
   editedUvTargets?: string[];
+  hasEmergencyDrafts?: boolean;
+  metaCount?: number;
+  onExportFullVehicle?: () => void;
   onClose: () => void; onExport: (options: ReadyToPaintOptions, signal: AbortSignal) => Promise<void>;
 }) {
   const [capability, setCapability] = useState<{ modeA: boolean; advancedUv?: boolean; reason?: string } | null>(null);
@@ -48,6 +51,26 @@ export function ReadyToPaintExportDialog({ targets, assets, activeTarget, edited
         <label className="block"><input type="radio" checked readOnly /> <strong>{advancedEditCount ? 'Advanced UV — Validated native edits' : 'Mode A — Preserve Existing UVs'}</strong></label>
         <p className="text-[#AAAAAA]">{advancedEditCount ? `Exports ${advancedEditCount} explicit native UV/material edit(s), modified supplied YFT files, native YTDs, matching templates and validation. Unrelated resource data is preserved.` : 'Exports original YFT files, native YTD dictionaries, livery PNGs, UV templates and an offline validation report.'}</p>
         <p className="text-[#AAAAAA]" title={MODE_B_LIMITATION}>General topology changes, new UV attributes and shader cloning remain unsupported.</p>
+        {onExportFullVehicle && hasBase && (hasEmergencyDrafts || metaCount > 0) && (
+          <div className="bg-[#1F2733] border border-[#4772B3] rounded p-2.5 space-y-2">
+            <div className="font-semibold text-white">Complete FiveM Vehicle Resource (YFT + YTD + META)</div>
+            <p className="text-[#CCCCCC] text-[11px]">
+              {hasEmergencyDrafts
+                ? 'Active Emergency Light / Non-ELS changes are ready. Export the full FiveM resource ZIP with stream/*.yft, stream/*.ytd, updated *.meta files, and fxmanifest.lua.'
+                : `Bundle all supplied YFT, YTD, and ${metaCount} META file(s) with fxmanifest.lua in a single FiveM resource ZIP.`}
+            </p>
+            <button
+              type="button"
+              data-testid="dialog-export-full-vehicle"
+              disabled={busy}
+              onClick={() => { onClose(); onExportFullVehicle(); }}
+              className="px-3 py-1.5 rounded bg-[#4772B3] hover:bg-[#5684C4] text-white font-semibold disabled:opacity-40 flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Full FiveM Vehicle ZIP</span>
+            </button>
+          </div>
+        )}
         <div className="bg-[#202020] border border-[#3D3D3D] rounded p-2">
           <div className="text-white mb-1">Original vehicle assets</div>
           {assets.length ? assets.map((asset) => <div key={asset.name} className="font-mono text-[11px]">{asset.name}</div>) : <div>Import a native YFT first.</div>}

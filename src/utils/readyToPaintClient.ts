@@ -1,5 +1,5 @@
 import { zip, strToU8 } from 'fflate';
-import { studioFetch } from './studioCredits';
+import { postZipWithChunking, readHttpErrorMessage } from './chunkedUploadClient';
 import { renderLiveryToCanvas, preloadLayerDecalImage } from '../three/proceduralTextures';
 import type { LiveryTextureTransform, VehicleUvLayoutAnalysis } from './liveryUvMapper';
 import type { RageMaterialSpec, YtdTextureEntry } from './rageFormats';
@@ -57,8 +57,8 @@ export async function requestReadyToPaintZip(options: {
     signal.addEventListener('abort', () => { stop(); reject(new DOMException('Export cancelled', 'AbortError')); }, { once: true });
   });
   signal.throwIfAborted();
-  const response = await studioFetch('/api/vehicle-export', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: packed as Uint8Array<ArrayBuffer>, signal }, 'vehicle.export');
-  if (!response.ok) { const error = await response.json().catch(() => null); throw new Error(error?.error || 'Vehicle validation failed. No assets were exported.'); }
+  const response = await postZipWithChunking('/api/vehicle-export', packed, signal, 'vehicle.export', { cancelLabel: 'Export cancelled' });
+  if (!response.ok) { throw new Error(await readHttpErrorMessage(response, 'Vehicle validation failed. No assets were exported.')); }
   const blob = await response.blob();
   signal.throwIfAborted();
   return { blob, filename: response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'ready_to_paint_vehicle.zip' };

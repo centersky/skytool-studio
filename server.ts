@@ -1,9 +1,9 @@
 import { config } from 'dotenv';
 import express from 'express';
 import type { ErrorRequestHandler } from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   adaptLayersToVehicleUvLayout,
@@ -17,8 +17,11 @@ import type { VehicleUvLayoutAnalysis } from './src/utils/liveryUvMapper.ts';
 import { assetExportCapabilities, exportReadyToPaint } from './server/readyToPaintExport.ts';
 import { advancedUvRequest } from './server/advancedUvApi.ts';
 import { emergencyLightsRequest, emergencyLightsCapabilities } from './server/emergencyLights.ts';
+import { convertElsToNonElsRequest } from './server/elsToNonElsConverter.ts';
 import { offlinePhotoRouter } from './server/offlinePhoto.ts';
 import { configureStudioCredits, creditErrorHandler } from './server/credits/index.ts';
+import { resolveServerListenOptions, shouldServeStaticDist } from './server/serverConfig.ts';
+import { uploadChunksRouter, zipBodyMiddleware } from './server/uploadChunks.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -46,25 +49,39 @@ async function startServer() {
   const billing = await configureStudioCredits(app);
   const billOperation = billing?.guard || ((_req, _res, next) => next());
   app.use(express.json({ limit: '25mb', verify: (req: express.Request, _res, bytes) => { if (billing) req.studioRawBody = Buffer.from(bytes); } }));
+  app.use('/api/upload-chunks', uploadChunksRouter());
   app.use('/api/photo-render', offlinePhotoRouter(billing));
 
   let vehicleExportBusy = false;
   app.get('/api/emergency-lights/capabilities', async (_req, res) => res.json(await emergencyLightsCapabilities()));
-  app.post('/api/emergency-lights', express.raw({ type: 'application/zip', limit: '96mb' }), billOperation, async (req, res) => {
+  app.post('/api/emergency-lights', zipBodyMiddleware, billOperation, async (req, res) => {
     if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
     vehicleExportBusy = true;
     try {
       if (!Buffer.isBuffer(req.body)) throw new Error('Expected an Emergency Lights ZIP request.');
       const result = await emergencyLightsRequest(req.body);
       if ('inspection' in result) res.json(result.inspection);
-      else { res.setHeader('Content-Disposition', 'attachment; filename="emergency_lights_vehicle.zip"'); res.type('application/zip').send(Buffer.from(result.bytes)); }
+      else { res.setHeader('Content-Disposition', `attachment; filename="${result.filename || 'emergency_lights_vehicle.zip'}"`); res.type('application/zip').send(Buffer.from(result.bytes)); }
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Unsupported emergency light modification.';
       res.status(422).json({ error: reason, modelChanged: false, unsupportedModifications: [reason] });
     } finally { vehicleExportBusy = false; }
   });
+  app.post('/api/emergency-lights/convert-els', zipBodyMiddleware, billOperation, async (req, res) => {
+    if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
+    vehicleExportBusy = true;
+    try {
+      if (!Buffer.isBuffer(req.body)) throw new Error('Expected an ELS conversion ZIP request.');
+      const result = await convertElsToNonElsRequest(req.body);
+      res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+      res.type('application/zip').send(Buffer.from(result.bytes));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'ELS to Non-ELS conversion failed.';
+      res.status(422).json({ error: reason, modelChanged: false, unsupportedModifications: [reason] });
+    } finally { vehicleExportBusy = false; }
+  });
   app.get('/api/vehicle-export/capabilities', async (_req, res) => res.json(await assetExportCapabilities()));
-  app.post('/api/advanced-uv', express.raw({ type: 'application/zip', limit: '96mb' }), billOperation, async (req, res) => {
+  app.post('/api/advanced-uv', zipBodyMiddleware, billOperation, async (req, res) => {
     if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
     vehicleExportBusy = true;
     try {
@@ -77,7 +94,7 @@ async function startServer() {
       res.status(422).json({ error: reason, unsupportedModifications: [reason], modelChanged: false });
     } finally { vehicleExportBusy = false; }
   });
-  app.post('/api/vehicle-export', express.raw({ type: 'application/zip', limit: '96mb' }), billOperation, async (req, res) => {
+  app.post('/api/vehicle-export', zipBodyMiddleware, billOperation, async (req, res) => {
     if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle export is running. Try again shortly.' }); return; }
     vehicleExportBusy = true;
     try {
@@ -368,6 +385,65 @@ Ensure each variation includes 4 to 5 layers with valid types ('stripe', 'batten
     res.json(result);
   });
 
+  // Read-only local converted Non-ELS showcase (only active when generated under ignored .local/non-els-demo/converted/)
+  const NON_ELS_SHOWCASE_DIR = path.join(__dirname, '.local', 'non-els-demo', 'converted');
+  const NON_ELS_SHOWCASE_FILES = [
+    'mercedespoliti.yft',
+    'mercedespoliti_hi.yft',
+    'mercedespoliti.ytd',
+    'carcols.meta',
+    'carvariations.meta',
+    'vehicles.meta',
+  ] as const;
+  const NON_ELS_SHOWCASE_ALLOWLIST = new Set<string>([
+    ...NON_ELS_SHOWCASE_FILES,
+    'els-conversion-report.json',
+    'NON_ELS_INSTALL.txt',
+    'mercedespoliti_non_els.zip',
+  ]);
+  app.get('/api/demo/non-els-showcase', (_req, res) => {
+    const available = NON_ELS_SHOWCASE_FILES.every((name) =>
+      fs.existsSync(path.join(NON_ELS_SHOWCASE_DIR, name))
+    );
+    if (!available) return res.json({ available: false });
+    res.json({
+      available: true,
+      title: 'Danish police Mercedes E Klasse (Non-ELS)',
+      subtitle: 'siren1–siren6 active · extra_5 preserved',
+      files: [...NON_ELS_SHOWCASE_FILES],
+      extraFiles: ['els-conversion-report.json', 'NON_ELS_INSTALL.txt'].filter((name) =>
+        fs.existsSync(path.join(NON_ELS_SHOWCASE_DIR, name))
+      ),
+      zipUrl: '/api/demo/non-els-showcase/mercedespoliti_non_els.zip',
+    });
+  });
+  app.get('/api/demo/non-els-showcase/:filename', (req, res) => {
+    const filename = String(req.params.filename || '');
+    if (!NON_ELS_SHOWCASE_ALLOWLIST.has(filename)) {
+      return res.status(404).json({ error: 'Showcase asset not found' });
+    }
+    const targetPath = path.join(NON_ELS_SHOWCASE_DIR, filename);
+    if (!fs.existsSync(targetPath)) {
+      return res.status(404).json({ error: 'Showcase asset not available' });
+    }
+    const payload = fs.readFileSync(targetPath);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Length', String(payload.byteLength));
+    if (filename.endsWith('.zip')) {
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Type', 'application/zip');
+    } else if (filename.endsWith('.meta')) {
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    } else if (filename.endsWith('.json')) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    } else if (filename.endsWith('.txt')) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    } else {
+      res.setHeader('Content-Type', 'application/octet-stream');
+    }
+    res.status(200).send(payload);
+  });
+
   app.use(creditErrorHandler);
   const handleApiError: ErrorRequestHandler = (err, req, res, next) => {
     if (!req.path.startsWith('/api/')) return next(err);
@@ -381,22 +457,29 @@ Ensure each variation includes 4 to 5 layers with valid types ('stripe', 'batten
     res.status(404).json({ error: 'API endpoint not found' });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const distPath = path.resolve(__dirname, 'dist');
+  const hasDistBuild = fs.existsSync(path.join(distPath, 'index.html'));
+  const useStaticDist = shouldServeStaticDist(process.env, hasDistBuild);
+
+  if (!useStaticDist) {
+    const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true' || Boolean(process.env.NGINX_PORT);
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(disableHmr ? { hmr: false, watch: null } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  const host = process.env.HOST || '127.0.0.1';
+  const { port, host } = resolveServerListenOptions(process.argv, process.env);
   const server = app.listen(port, host, () => {
     console.log(`Skytool server listening on http://${host}:${port}`);
   });

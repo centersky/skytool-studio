@@ -25,6 +25,7 @@ import { CameraPresetId, GizmoModeId, ShadingModeId } from './Viewport3D';
 import type { StudioWorkspaceId } from '../utils/studioWorkspace';
 import { LeftToolShowcase, type LeftShowcaseToolId } from './LeftToolShowcase';
 import { StudioSlider } from './StudioSlider';
+import { MaterialPropertiesPanel } from './MaterialPropertiesPanel';
 import {
   Box,
   Camera,
@@ -1048,7 +1049,7 @@ export const BlenderRightOutlinerAndProperties: React.FC<BlenderRightDockProps> 
             type="file"
             multiple
             data-testid="global-yft-file-input"
-            accept=".yft,.ydr,.xml,.ytd,.dds,.obj,.glb,.gltf,.png,.jpg,.jpeg,.webp"
+            accept=".yft,.ydr,.xml,.ytd,.dds,.obj,.glb,.gltf,.png,.jpg,.jpeg,.webp,.meta"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {
@@ -1555,7 +1556,7 @@ export const BlenderRightOutlinerAndProperties: React.FC<BlenderRightDockProps> 
         </div>
 
         {/* Properties Content Area */}
-        <div className="flex-1 min-w-0 overflow-y-auto p-2.5 text-[11px] text-[#D8D8D8] space-y-2.5">
+        <div data-testid="properties-scroll-area" className="flex-1 min-w-0 overflow-y-auto p-2.5 text-[11px] text-[#D8D8D8] space-y-2.5">
           {/* Context Breadcrumb Bar (like `Cube > Material > Texture`) */}
           <div className="flex items-center gap-1.5 px-2 py-1 bg-[#242424] border border-[#3D3D3D] rounded text-[11px] font-medium text-[#E5E5E5]">
             <Triangle className="w-3 h-3 text-[#FF8800] rotate-180 shrink-0" />
@@ -1859,268 +1860,15 @@ export const BlenderRightOutlinerAndProperties: React.FC<BlenderRightDockProps> 
 
           {/* ================= TAB: MATERIAL PROPERTIES (PRINCIPLED BSDF / RAGE .SPS) ================= */}
           {activePropTab === 'material' && (
-            <div className="space-y-2.5">
-              {/* Material Slots List */}
-              <ResizableSection id="material-list-height" label="Resize material list" defaultHeight={116}
-                className="bg-[#1B1C20] border border-[#363942] rounded-md overflow-y-auto divide-y divide-[#25272E] shadow-inner">
-                {Object.values(materials).map((m) => {
-                  const isSelected = m.id === activeMaterial.id;
-                  const isAssigned = selectedPart?.materialId === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => onSelectMaterialId(m.id)}
-                      className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors ${
-                        isSelected
-                          ? 'bg-[#4772B3]/90 text-white font-medium'
-                          : 'text-[#CBD0DA] hover:bg-[#262830]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-3.5 h-3.5 rounded-full shrink-0 border border-white/25"
-                          style={{
-                            background: `radial-gradient(circle at 32% 30%, #ffffff99 0%, ${m.baseColor} 45%, #0b0d12 100%)`,
-                          }}
-                        />
-                        <span className="truncate text-[11px]">{m.name.split(' (')[0]}</span>
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono shrink-0 ${
-                          isAssigned
-                            ? isSelected
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[#FF8800]/20 text-[#FFAA44] border border-[#FF8800]/40'
-                            : isSelected
-                              ? 'bg-black/25 text-white/90'
-                              : 'bg-[#141519] text-[#8E95A4]'
-                        }`}
-                      >
-                        {isAssigned ? 'Assigned' : m.shader.replace('vehicle_', '').replace('.sps', '')}
-                      </span>
-                    </button>
-                  );
-                })}
-              </ResizableSection>
-
-              {selectedPart && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onAssignPartMaterial(selectedPart.id, activeMaterial.id)}
-                    className="py-1.5 px-2 bg-[#2F333D] hover:bg-[#4772B3] border border-[#3E4350] hover:border-[#5C89D1] text-white rounded text-[10px] font-medium truncate transition-colors"
-                  >
-                    Assign to {selectedPart.boneName}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSelectPropTab('texture')}
-                    className="py-1.5 px-2 bg-[#262830] hover:bg-[#343844] border border-[#383C47] text-[#E5E5E5] rounded text-[10px] font-medium flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Grid className="w-3 h-3 text-[#E06C75] shrink-0" />
-                    <span className="truncate">Texture Slot</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Live Material Shader Preview + Principled BSDF Card */}
-              <div className="bg-[#212328] border border-[#343842] rounded-md p-2.5 space-y-2.5 shadow-sm">
-                {/* Material Preview Orb + Finish Presets */}
-                <div className="flex items-center gap-3 pb-2 border-b border-[#2F323C]">
-                  <div
-                    aria-hidden="true"
-                    className="w-11 h-11 rounded-full shrink-0 border border-white/15 shadow-[0_4px_12px_rgba(0,0,0,0.6)] relative overflow-hidden"
-                    style={{
-                      background: `radial-gradient(circle at 30% 26%, rgba(255,255,255,${
-                        0.28 + (1 - activeMaterial.roughness) * 0.65 + activeMaterial.clearcoat * 0.25
-                      }) 0%, ${activeMaterial.pearlescentColor} ${
-                        14 + activeMaterial.roughness * 26
-                      }%, ${activeMaterial.baseColor} ${48 + activeMaterial.metalness * 16}%, #090B10 100%)`,
-                      opacity: activeMaterial.shader === 'vehicle_vehglass.sps' ? 0.78 : 1,
-                    }}
-                  >
-                    {activeMaterial.clearcoat > 0.2 && (
-                      <div
-                        className="absolute top-1.5 left-2 w-3 h-1.5 rounded-full bg-white/60 rotate-[-28deg]"
-                        style={{ filter: `blur(${0.5 + activeMaterial.roughness * 2.5}px)` }}
-                      />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-semibold text-[11px] text-white truncate">
-                        {activeMaterial.name.split(' (')[0]}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-[#4772B3]/25 border border-[#4772B3]/60 text-[9px] font-mono text-[#93C5FD] shrink-0">
-                        BSDF
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {(
-                        [
-                          { label: 'Gloss', m: 0.22, r: 0.16, c: 1.0, d: 0 },
-                          { label: 'Metallic', m: 0.85, r: 0.24, c: 0.9, d: 0 },
-                          { label: 'Matte', m: 0.08, r: 0.78, c: 0.04, d: 0.04 },
-                          { label: 'Carbon', m: 0.28, r: 0.36, c: 0.65, d: 0 },
-                          { label: 'Chrome', m: 1.0, r: 0.06, c: 1.0, d: 0 },
-                        ] as const
-                      ).map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          onClick={() =>
-                            onUpdateMaterialSpec(activeMaterial.id, {
-                              metalness: preset.m,
-                              roughness: preset.r,
-                              clearcoat: preset.c,
-                              dirtLevel: preset.d,
-                            })
-                          }
-                          className="px-1.5 py-0.5 rounded bg-[#181A1F] hover:bg-[#4772B3] border border-[#323642] text-[9px] text-[#C5CBD6] hover:text-white transition-colors"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Shader Selector */}
-                <label className="grid grid-cols-3 items-center gap-2">
-                  <span className="text-right text-[#9FA6B5] text-[10px]">RAGE Shader</span>
-                  <select
-                    aria-label="RAGE Shader"
-                    value={activeMaterial.shader}
-                    onChange={(e) => {
-                      const newShader = e.target.value as RageShaderId;
-                      const def = RAGE_SHADER_DESCRIPTIONS[newShader];
-                      onUpdateMaterialSpec(activeMaterial.id, {
-                        shader: newShader,
-                        metalness: def.defaultMetal,
-                        roughness: def.defaultRough,
-                        clearcoat: def.defaultClearcoat,
-                        transmission: newShader === 'vehicle_vehglass.sps' ? 0.78 : 0,
-                      });
-                    }}
-                    className="col-span-2 bg-[#16171B] border border-[#323642] focus:border-[#4772B3] rounded px-2 py-1 text-[10px] font-mono text-white focus:outline-none"
-                  >
-                    {(Object.keys(RAGE_SHADER_DESCRIPTIONS) as RageShaderId[]).map((sId) => (
-                      <option key={sId} value={sId}>
-                        {sId}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                {/* Dual Color Cards: Base Color + Specular / Pearl */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <label className="bg-[#17181C] border border-[#30343D] hover:border-[#4A5060] rounded p-1.5 flex items-center gap-2 cursor-pointer transition-colors">
-                    <span
-                      className="w-5 h-5 rounded border border-white/25 shrink-0 relative overflow-hidden"
-                      style={{ backgroundColor: activeMaterial.baseColor }}
-                    >
-                      <input
-                        type="color"
-                        aria-label="Base Color"
-                        value={activeMaterial.baseColor}
-                        onChange={(e) =>
-                          onUpdateMaterialSpec(activeMaterial.id, { baseColor: e.target.value })
-                        }
-                        className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[9px] text-[#9FA6B5]">Base Color</span>
-                      <span className="block font-mono text-[10px] text-white uppercase truncate">
-                        {activeMaterial.baseColor}
-                      </span>
-                    </span>
-                  </label>
-
-                  <label className="bg-[#17181C] border border-[#30343D] hover:border-[#4A5060] rounded p-1.5 flex items-center gap-2 cursor-pointer transition-colors">
-                    <span
-                      className="w-5 h-5 rounded border border-white/25 shrink-0 relative overflow-hidden"
-                      style={{ backgroundColor: activeMaterial.pearlescentColor }}
-                    >
-                      <input
-                        type="color"
-                        aria-label="Specular Pearl Color"
-                        value={activeMaterial.pearlescentColor}
-                        onChange={(e) =>
-                          onUpdateMaterialSpec(activeMaterial.id, {
-                            pearlescentColor: e.target.value,
-                          })
-                        }
-                        className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[9px] text-[#9FA6B5]">Specular / Pearl</span>
-                      <span className="block font-mono text-[10px] text-white uppercase truncate">
-                        {activeMaterial.pearlescentColor}
-                      </span>
-                    </span>
-                  </label>
-                </div>
-
-                {/* Precision Blender-style Surface Sliders */}
-                <div className="space-y-1.5 pt-0.5">
-                  <StudioSlider
-                    label="Metallic"
-                    value={activeMaterial.metalness}
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    defaultValue={RAGE_SHADER_DESCRIPTIONS[activeMaterial.shader].defaultMetal}
-                    accentColor="#60A5FA"
-                    onChange={(v) => onUpdateMaterialSpec(activeMaterial.id, { metalness: v })}
-                  />
-                  <StudioSlider
-                    label="Roughness"
-                    value={activeMaterial.roughness}
-                    min={0.02}
-                    max={1}
-                    step={0.02}
-                    defaultValue={RAGE_SHADER_DESCRIPTIONS[activeMaterial.shader].defaultRough}
-                    accentColor="#F59E0B"
-                    onChange={(v) => onUpdateMaterialSpec(activeMaterial.id, { roughness: v })}
-                  />
-                  <StudioSlider
-                    label="Coat Weight"
-                    value={activeMaterial.clearcoat}
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    defaultValue={RAGE_SHADER_DESCRIPTIONS[activeMaterial.shader].defaultClearcoat}
-                    accentColor="#38BDF8"
-                    onChange={(v) => onUpdateMaterialSpec(activeMaterial.id, { clearcoat: v })}
-                  />
-                  <StudioSlider
-                    label="Dirt / Wear"
-                    value={activeMaterial.dirtLevel}
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    defaultValue={0}
-                    accentColor="#A78BFA"
-                    onChange={(v) => onUpdateMaterialSpec(activeMaterial.id, { dirtLevel: v })}
-                  />
-                  {(activeMaterial.shader === 'vehicle_vehglass.sps' || activeMaterial.transmission > 0) && (
-                    <StudioSlider
-                      label="Glass Transmission"
-                      value={activeMaterial.transmission}
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      defaultValue={0.78}
-                      accentColor="#34D399"
-                      onChange={(v) => onUpdateMaterialSpec(activeMaterial.id, { transmission: v })}
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
+            <MaterialPropertiesPanel
+              materials={materials}
+              activeMaterial={activeMaterial}
+              selectedPart={selectedPart}
+              onSelectMaterialId={onSelectMaterialId}
+              onAssignPartMaterial={onAssignPartMaterial}
+              onUpdateMaterialSpec={onUpdateMaterialSpec}
+              onOpenTextureTab={() => onSelectPropTab('texture')}
+            />
           )}
 
           {/* ================= TAB: OBJECT PROPERTIES (TRANSFORM) ================= */}

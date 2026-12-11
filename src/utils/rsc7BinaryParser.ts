@@ -16,6 +16,13 @@ import type { NativeUvSource } from './advancedUv.ts';
 import { Inflate, Unzlib } from 'fflate';
 import { shaderTextureUvChannel, type TextureUvBinding } from './vehicleTextureMapping.ts';
 import { geometryBufferKey, readDrawableModelLods, type DrawableLodGroup, type Rsc7GeometryAuditEntry } from './rsc7Geometry.ts';
+import {
+  invertAffineMat34,
+  readAffineMat34,
+  transformPoint,
+  transformVector,
+  type AffineMat34,
+} from './sirenBoneTransform.ts';
 
 export interface ExtractedRsc7Shader extends TextureUvBinding {
   index: number;
@@ -61,6 +68,7 @@ export interface ExtractedRsc7Bone {
   flags?: number;
   translation: [number, number, number];
   rotation?: [number, number, number, number];
+  worldBind?: AffineMat34;
 }
 
 export interface ExtractedRsc7Texture {
@@ -806,8 +814,9 @@ function extractRsc7Shaders(
         explicitLiveryTex ||
         (cleanDiffuse1 && isExplicitLiveryTextureName(cleanDiffuse1) ? cleanDiffuse1 : undefined);
       const hasNonLiveryTex = Boolean(
-        (cleanDiffuse1 && isExplicitNonLiveryTextureName(cleanDiffuse1)) ||
-          (cleanDiffuse2 && isExplicitNonLiveryTextureName(cleanDiffuse2))
+        cleanDiffuse2
+          ? isExplicitNonLiveryTextureName(cleanDiffuse2)
+          : cleanDiffuse1 && isExplicitNonLiveryTextureName(cleanDiffuse1)
       );
 
       if (!resolvedShaderName) {
@@ -834,15 +843,23 @@ function extractRsc7Shaders(
           (!cleanDiffuse1 || /(glass|window|windscreen)/i.test(cleanDiffuse1)));
 
       const isPaintShader = /^vehicle_(paint|decal)/i.test(resolvedShaderName);
-      const isLiveryPaint =
-        !isGlass &&
-        !hasNonLiveryTex &&
-        (Boolean(liveryTextureName) || hasDiffuse2Sampler || isPaintShader);
-
       const diffuseTextureName = liveryTextureName || cleanDiffuse2 || cleanDiffuse1;
       const textureSampler = colorBindings.find((binding) => binding.texture === diffuseTextureName &&
         (!cleanDiffuse2 || binding.sampler === 'DiffuseSampler2' || binding.sampler === 'DiffuseSampler3' || binding.sampler === 'DiffuseExtraSampler'))?.sampler;
-      const textureUvChannel = textureSampler ? shaderTextureUvChannel(resolvedShaderName, textureSampler) : 0;
+      let textureUvChannel: 0 | 1 = 0;
+      let unsupportedUvChannel = false;
+      if (textureSampler) {
+        try {
+          textureUvChannel = shaderTextureUvChannel(resolvedShaderName, textureSampler);
+        } catch {
+          unsupportedUvChannel = true;
+        }
+      }
+      const isLiveryPaint =
+        !isGlass &&
+        !hasNonLiveryTex &&
+        !unsupportedUvChannel &&
+        (Boolean(liveryTextureName) || hasDiffuse2Sampler || isPaintShader);
       const usesUv1ForLivery = textureUvChannel === 1;
 
       parsedGroup.push({
@@ -877,18 +894,32 @@ function extractRsc7Bones(
   const maxSys = Math.min(systemSize, bytes.byteLength);
   const scanLimit = maxSys - 80;
 
-  const parseBoneAt = (pos: number): (ExtractedRsc7Bone & { embeddedIndex: number }) | null => {
+  const readBoneNameUtf8 = (offset: number, maxLen: number): string => {
+    if (offset < 0 || offset >= maxSys) return '';
+    const limit = Math.min(maxSys, offset + maxLen);
+    let end = offset;
+    while (end < limit && bytes[end] !== 0) {
+      if (bytes[end] < 0x20 || bytes[end] === 0x7f) return '';
+      end++;
+    }
+    if (end === offset) return '';
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(offset, end));
+  };
+
+  const parseBoneAt = (pos: number, fromExplicitTable = false): (ExtractedRsc7Bone & { embeddedIndex: number }) | null => {
     if (pos < 0 || pos + 0x48 > maxSys) return null;
     const namePtrLow = view.getUint32(pos + 0x38, true);
     const namePtrHigh = view.getUint32(pos + 0x3c, true);
     if (namePtrHigh !== 0 || (namePtrLow >>> 28) !== 5) return null;
 
     const nameOffset = namePtrLow & 0x0fffffff;
-    if (nameOffset <= 0 || nameOffset >= maxSys - 2) return null;
+    if (nameOffset <= 0 || nameOffset >= maxSys - 1) return null;
 
-    const boneName = readNullTerminatedAscii(bytes, nameOffset, 64);
-    if (!boneName || boneName.length < 2) return null;
-    if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.\-\s]{1,58}$/.test(boneName)) return null;
+    const boneName = (fromExplicitTable
+      ? readBoneNameUtf8(nameOffset, 128)
+      : readNullTerminatedAscii(bytes, nameOffset, 64)).trim();
+    if (!boneName) return null;
+    if (!fromExplicitTable && (boneName.length < 2 || !/^[a-zA-Z0-9_][a-zA-Z0-9_.\-\s]{1,58}$/.test(boneName))) return null;
 
     const qx = view.getFloat32(pos + 0x00, true);
     const qy = view.getFloat32(pos + 0x04, true);
@@ -921,7 +952,7 @@ function extractRsc7Bones(
     const boneTag = view.getUint16(pos + 0x44, true);
 
     return {
-      name: boneName.trim(),
+      name: boneName,
       index: embeddedIndex,
       embeddedIndex,
       tag: boneTag,
@@ -951,13 +982,26 @@ function extractRsc7Bones(
     const bonesOffset = bonesPtrLow & 0x0fffffff;
     if (bonesOffset <= 0 || bonesOffset + bonesCount * 0x50 > maxSys) continue;
 
+    const invTransPtrLow = view.getUint32(sPos + 0x28, true);
+    const invTransPtrHigh = view.getUint32(sPos + 0x2c, true);
+    const rawInvTransOff =
+      invTransPtrHigh === 0 && (invTransPtrLow >>> 28) === 5 ? invTransPtrLow & 0x0fffffff : -1;
+    const invTransOffset =
+      rawInvTransOff > 0 && rawInvTransOff + bonesCount * 64 <= maxSys ? rawInvTransOff : -1;
+
     const skelBones: ExtractedRsc7Bone[] = [];
     let validSkel = true;
     for (let k = 0; k < bonesCount; k++) {
-      const b = parseBoneAt(bonesOffset + k * 0x50);
+      const b = parseBoneAt(bonesOffset + k * 0x50, true);
       if (!b) {
         validSkel = false;
         break;
+      }
+      let worldBind: AffineMat34 | undefined;
+      if (invTransOffset >= 0) {
+        const invMat = readAffineMat34(view, invTransOffset + k * 64);
+        const wb = invMat ? invertAffineMat34(invMat) : null;
+        if (wb) worldBind = wb;
       }
       skelBones.push({
         name: b.name,
@@ -967,6 +1011,7 @@ function extractRsc7Bones(
         flags: b.flags,
         translation: b.translation,
         rotation: b.rotation,
+        ...(worldBind ? { worldBind } : {}),
       });
     }
     if (validSkel && skelBones.length >= 2) {
@@ -1130,7 +1175,7 @@ function extractRsc7Geometries(
     const verticesCount = vbVertCount > 0 ? vbVertCount : verticesCount16;
     if (
       verticesCount < 3 ||
-      verticesCount > 250000 ||
+      verticesCount > 1000000 ||
       (verticesCount16 !== 0 &&
         verticesCount16 !== 0xffff &&
         (verticesCount & 0xffff) !== verticesCount16)
@@ -1328,7 +1373,8 @@ function extractRsc7Geometries(
       cand.boneIdsCount,
       bones.length,
       shaderInfo,
-      cand.modelBoneIndex
+      cand.modelBoneIndex,
+      cand.modelBoneIndex > 0 ? bones[cand.modelBoneIndex]?.worldBind : undefined
     );
     if (decoded) {
       const bounds = computePositionsBounds(decoded.positions);
@@ -1973,7 +2019,8 @@ function decodeRsc7VertexAndIndexBuffers(
   boneIdsCount: number,
   totalBonesCount: number,
   _shaderInfo?: ExtractedRsc7Shader,
-  modelBoneIndex = 0
+  modelBoneIndex = 0,
+  rigidBoneWorldBind?: AffineMat34
 ): {
   positions: Float32Array;
   normals: Float32Array;
@@ -2113,13 +2160,23 @@ function decodeRsc7VertexAndIndexBuffers(
   const rawBoneIdx = hasBoneMapping ? new Uint16Array(vertexCount) : undefined;
   const boneVoteCounts = new Map<number, number>();
 
+  const applyRigidTransform =
+    Boolean(rigidBoneWorldBind) &&
+    blendIndicesOffset < 0 &&
+    singlePaletteBone < 0 &&
+    modelBoneIndex > 0;
+
   for (let v = 0; v < vertexCount; v++) {
     const base = vDataOffset + v * stride;
-    const rx = view.getFloat32(base, true);
-    const ry = view.getFloat32(base + 4, true);
-    const rz = view.getFloat32(base + 8, true);
+    let rx = view.getFloat32(base, true);
+    let ry = view.getFloat32(base + 4, true);
+    let rz = view.getFloat32(base + 8, true);
 
     if (!Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rz)) return null;
+
+    if (applyRigidTransform && rigidBoneWorldBind) {
+      [rx, ry, rz] = transformPoint([rx, ry, rz], rigidBoneWorldBind);
+    }
 
     // RAGE Right-Handed Z-up (rx, ry, rz) -> Three.js Right-Handed Y-up (-rx, rz, ry)
     // Determinant = +1 (rigid 3D rotation, zero reflection): maps RAGE Left (dside, rx < 0) to +X
@@ -2183,16 +2240,26 @@ function decodeRsc7VertexAndIndexBuffers(
 
     // Decode Normal (Float3 or RGBA8SNorm) with matching rigid rotation (-nx, nz, ny).
     if (normalOffset >= 0 && normalOffset + 12 <= stride && normalByteSize === 12) {
-      const nx = view.getFloat32(base + normalOffset, true);
-      const ny = view.getFloat32(base + normalOffset + 4, true);
-      const nz = view.getFloat32(base + normalOffset + 8, true);
+      let nx = view.getFloat32(base + normalOffset, true);
+      let ny = view.getFloat32(base + normalOffset + 4, true);
+      let nz = view.getFloat32(base + normalOffset + 8, true);
+      if (applyRigidTransform && rigidBoneWorldBind && Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz)) {
+        [nx, ny, nz] = transformVector([nx, ny, nz], rigidBoneWorldBind);
+        const len = Math.hypot(nx, ny, nz);
+        if (len > 1e-6) { nx /= len; ny /= len; nz /= len; }
+      }
       rawNorm[v * 3] = Number.isFinite(nx) ? -nx : 0;
       rawNorm[v * 3 + 1] = Number.isFinite(nz) ? nz : 1;
       rawNorm[v * 3 + 2] = Number.isFinite(ny) ? ny : 0;
     } else if (normalOffset >= 0 && normalOffset + 4 <= stride && normalByteSize === 4) {
-      const nx = Math.max(-1, view.getInt8(base + normalOffset) / 127);
-      const ny = Math.max(-1, view.getInt8(base + normalOffset + 1) / 127);
-      const nz = Math.max(-1, view.getInt8(base + normalOffset + 2) / 127);
+      let nx = Math.max(-1, view.getInt8(base + normalOffset) / 127);
+      let ny = Math.max(-1, view.getInt8(base + normalOffset + 1) / 127);
+      let nz = Math.max(-1, view.getInt8(base + normalOffset + 2) / 127);
+      if (applyRigidTransform && rigidBoneWorldBind) {
+        [nx, ny, nz] = transformVector([nx, ny, nz], rigidBoneWorldBind);
+        const len = Math.hypot(nx, ny, nz);
+        if (len > 1e-6) { nx /= len; ny /= len; nz /= len; }
+      }
       rawNorm[v * 3] = -nx;
       rawNorm[v * 3 + 1] = nz;
       rawNorm[v * 3 + 2] = ny;

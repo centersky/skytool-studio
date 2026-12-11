@@ -41,4 +41,6 @@ test('disabled lights stay off in steady mode; phase, tempo and multiplier follo
   assert.equal(emergencyFlashLevel(authored, 0, 'flashing', { edits: [{ id: light.id, phase: 1 }] }), 0);
   assert.equal(emergencyFlashLevel(authored, .5, 'flashing', { edits: [{ id: light.id, phase: 1 }] }), 1);
   assert.equal(emergencyFlashLevel(authored, .25, 'flashing', { edits: [{ id: light.id, phase: 1 }], bpm: 120 }), 1);
+  // Fallback unconfigured lights also scale frequency when global BPM is set
+  assert.equal(emergencyFlashLevel({ ...light, boneNames: ['siren2'] }, .25, 'flashing', { edits: [], bpm: 960 }), 1);
 });

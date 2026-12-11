@@ -14,7 +14,7 @@ import { CreditPayments } from './payments.ts';
 export function classifyStudioOperation(req: Request): StudioFeature | null {
   if (req.method !== 'POST') return null;
   const pathname = new URL(req.originalUrl || req.path, 'http://studio.invalid').pathname;
-  const fixed: Record<string, StudioFeature> = { '/api/ai/livery': 'ai.livery', '/api/ai/reference-analyze': 'ai.reference', '/api/ai/edit-command': 'ai.edit', '/api/vehicle-export': 'vehicle.export', '/api/photo-render/jobs': 'photo.render' };
+  const fixed: Record<string, StudioFeature> = { '/api/ai/livery': 'ai.livery', '/api/ai/reference-analyze': 'ai.reference', '/api/ai/edit-command': 'ai.edit', '/api/vehicle-export': 'vehicle.export', '/api/photo-render/jobs': 'photo.render', '/api/emergency-lights/convert-els': 'emergency.export' };
   if (fixed[pathname]) return fixed[pathname];
   if (['/api/advanced-uv', '/api/emergency-lights'].includes(pathname)) {
     ensureCredit(Buffer.isBuffer(req.body), 422, 'Expected a ZIP operation.');
@@ -67,7 +67,7 @@ export async function configureStudioCredits(app: Express) {
   app.get('/api/credits/status', (req, res) => res.json({ enabled: true, user: req.studioUser || null }));
   app.use('/api', (req, _res, next) => {
     const path = new URL(req.originalUrl, config.origin).pathname;
-    if (['/api/ai/livery', '/api/ai/reference-analyze', '/api/ai/edit-command', '/api/vehicle-export', '/api/advanced-uv', '/api/emergency-lights'].includes(path) && req.method === 'POST'
+    if (['/api/ai/livery', '/api/ai/reference-analyze', '/api/ai/edit-command', '/api/vehicle-export', '/api/advanced-uv', '/api/emergency-lights', '/api/emergency-lights/convert-els'].includes(path) && req.method === 'POST'
       || path.startsWith('/api/photo-render/jobs')) {
       try { requireStudioUser(req); } catch (error) { next(error); return; }
     }

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tintEmergencyTexture, decodeEmergencyTexture, validateLightEdits, isEmergencyBone, isEmergencyEmissiveShader } from './emergencyLights.ts';
+import { readHttpErrorMessage } from './chunkedUploadClient.ts';
 import { assertEmergencyRanges, emergencyLightsRequest } from '../../server/emergencyLights.ts';
-import { zipSync, strToU8 } from 'fflate';
+import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 
 test('emergency tint preserves brightness and alpha without mutating source pixels', () => {
   const pixels = new Uint8Array([0, 10, 240, 91, 32, 64, 0, 0]);
@@ -64,3 +65,59 @@ test('emergency API rejects duplicate names, unknown actions and missing base mo
   await assert.rejects(emergencyLightsRequest(pack({ version: 1, action: 'export', activeModel: 'a.yft', files: ['a.yft'], matchShade: 'yes' }, { 'a.yft': new Uint8Array(20) })), /Invalid light shade matching mode/);
   await assert.rejects(emergencyLightsRequest(pack({ version: 1, action: 'export', activeModel: 'a.yft', files: ['a.yft'], changedFilesOnly: 'yes' }, { 'a.yft': new Uint8Array(20) })), /Invalid light update delivery mode/);
 });
+
+test('readHttpErrorMessage surfaces JSON, gateway 413/504 HTML and plain text errors without swallowing them', async () => {
+  const fallback = 'Fallback error';
+  const jsonRes = new Response(JSON.stringify({ error: 'Siren setting #1337 not found.' }), { status: 422, headers: { 'Content-Type': 'application/json' } });
+  assert.equal(await readHttpErrorMessage(jsonRes, fallback), 'Siren setting #1337 not found.');
+
+  const html413 = new Response('<html><title>413 Request Entity Too Large</title></html>', { status: 413, headers: { 'Content-Type': 'text/html' } });
+  assert.match(await readHttpErrorMessage(html413, fallback), /413|too large/i);
+
+  const html504 = new Response('<html><body>504 Gateway Timeout</body></html>', { status: 504, headers: { 'Content-Type': 'text/html' } });
+  assert.match(await readHttpErrorMessage(html504, fallback), /504|timed out/i);
+
+  const textRes = new Response('Upstream quota exceeded', { status: 500, headers: { 'Content-Type': 'text/plain' } });
+  assert.match(await readHttpErrorMessage(textRes, fallback), /Upstream quota exceeded/);
+});
+
+test('metaOnly emergency export patches BPM and siren controls and completes missing FiveM metas without binary YFT/YTD upload', async () => {
+  const carvariations = strToU8('<CVehicleModelInfoVariation><variationData><Item><modelName>sheriff</modelName><sirenSettings value="1337" /></Item></variationData></CVehicleModelInfoVariation>');
+  const carcols = strToU8(
+    '<CVehicleModelInfoVarGlobal><Sirens><Item><id value="1337" /><timeMultiplier value="1.0" /><sequencerBpm value="300" /><sirens>' +
+    '<Item><color value="0xFF0000FF" /><rotate value="false" /><flash value="true" /><intensity value="1.0" /><flashiness><sequencer value="2863311530" /><multiples value="1" /><syncToBpm value="true" /></flashiness></Item>' +
+    '<Item><color value="0xFF0000FF" /><rotate value="false" /><flash value="true" /><intensity value="1.0" /><flashiness><sequencer value="2863311530" /><multiples value="1" /><syncToBpm value="true" /></flashiness></Item>' +
+    '</sirens></Item></Sirens></CVehicleModelInfoVarGlobal>'
+  );
+  const payload = zipSync({
+    'carcols.meta': carcols,
+    'carvariations.meta': carvariations,
+    'manifest.json': strToU8(JSON.stringify({
+      version: 1,
+      action: 'export',
+      activeModel: 'sheriff.yft',
+      files: ['carcols.meta', 'carvariations.meta'],
+      metaOnly: true,
+      fivemResourceLayout: true,
+      edits: [{ id: 'siren:carcols.meta:1337:0', color: '#FF0000' }],
+      controls: {
+        bpm: 660,
+        edits: [{ id: 'siren:carcols.meta:1337:1', sequencer: 0x0f0f0f0f, phase: 25 }],
+      },
+    })),
+  });
+  const res = await emergencyLightsRequest(payload);
+  assert.ok('bytes' in res && res.bytes instanceof Uint8Array);
+  assert.match(res.filename, /sheriff_meta_patch\.zip$/);
+  const out = unzipSync(res.bytes);
+  assert.ok(out['carcols.meta']?.length > 0);
+  assert.ok(out['carvariations.meta']?.length > 0);
+  assert.ok(out['vehicles.meta']?.length > 0);
+  assert.ok(out['handling.meta']?.length > 0);
+  const outCarcols = strFromU8(out['carcols.meta']);
+  assert.match(outCarcols, /sequencerBpm value="660"/);
+  assert.match(outCarcols, /0xFFFF0000/);
+  assert.match(strFromU8(out['vehicles.meta']), /<modelName>sheriff<\/modelName>/);
+  assert.match(strFromU8(out['handling.meta']), /<handlingName>SHERIFF<\/handlingName>/);
+});
+

@@ -336,3 +336,57 @@ test('texture boundary clipping keeps crossing source edges without adding a fak
   assert.equal(audit.includedTriangles, 4, 'Clipped triangles remain in the original mapping');
   assert.deepEqual(part.uvs, new Float32Array([-.25,.25, .75,.25, .75,.75, -.25,.75]));
 });
+
+test('high-poly batched template rendering and light outline color preserve crisp boundaries on transparent templates', () => {
+  const cols = 60;
+  const rows = 50; // 60 * 50 * 2 = 6000 triangles (> 4096 Canvas2D batch threshold)
+  const vertCount = (cols + 1) * (rows + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const idx = r * (cols + 1) + c;
+      const u = 0.125 + (c / cols) * 0.75;
+      const v = 0.125 + (r / rows) * 0.75;
+      positions[idx * 3] = u;
+      positions[idx * 3 + 1] = v;
+      positions[idx * 3 + 2] = 0;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+  const indices = new Uint32Array(cols * rows * 6);
+  let p = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = r * (cols + 1) + c;
+      const b = a + 1;
+      const d = a + (cols + 1);
+      const e = d + 1;
+      indices[p++] = a; indices[p++] = b; indices[p++] = e;
+      indices[p++] = a; indices[p++] = e; indices[p++] = d;
+    }
+  }
+  const highPolyPart = quad({ id: 'high_poly_body', boneName: 'bodyshell', positions, uvs, indices });
+  const analysis = analyzeVehicleUvLayout([highPolyPart]);
+  assert.equal(analysis.boneIslands!.length, 1);
+  assert.equal(analysis.boneIslands![0].triangleCount, 6000);
+
+  const canvas = createCanvas(256, 256);
+  renderVehicleUvTemplateToCanvas(asCanvas(canvas), null, analysis, {
+    templateStyle: 'transparent',
+    uvDisplayMode: 'clean_template',
+    wireframeColor: '#F8FAFC',
+  });
+  const borderPixel = rgba(canvas, 32, 128);
+  assert.ok(borderPixel[3] >= 100 && borderPixel[0] > 200 && borderPixel[1] > 200 && borderPixel[2] > 200, `White outline on transparent template must render bright visible boundary pixels, got ${borderPixel}`);
+  assert.equal(rgba(canvas, 128, 128)[3], 0, 'Clean template interior must stay transparent even across 6000 batched triangles');
+
+  renderVehicleUvTemplateToCanvas(asCanvas(canvas), null, analysis, {
+    templateStyle: 'transparent',
+    uvDisplayMode: 'technical_wireframe',
+    wireframeColor: '#F8FAFC',
+  });
+  assert.ok(rgba(canvas, 128, 128)[3] > 0, 'Technical wireframe must batch and render interior triangles past the 4096 threshold');
+});
+

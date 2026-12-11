@@ -19,15 +19,29 @@ function coronaTexture(): THREE.DataTexture {
 export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: EmergencyLight[], edits: Record<string, string>, mode: EmergencyPlaybackMode, strength = 1, controls: EmergencyControls = EMPTY_EMERGENCY_CONTROLS) {
   const gain = Number.isFinite(strength) ? Math.min(6, Math.max(.5, strength)) : 1;
   const originals = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const originalTransforms = new Map<THREE.Mesh, { position: THREE.Vector3; scale: THREE.Vector3 }>();
   const originalMaterials = new Map<THREE.Material, THREE.Material>();
   const materials: THREE.Material[] = [], objects: THREE.Object3D[] = [];
   const channels: Array<{ mesh: THREE.Mesh; lights: EmergencyLight[]; materials: THREE.MeshStandardMaterial[];
-    mappedSurface: boolean; glows: Array<{ sprite: THREE.Sprite; lamp?: THREE.PointLight; sampled?: THREE.Color }>; previous: string }> = [];
+    mappedSurface: boolean; glows: Array<{ sprite: THREE.Sprite; lamp?: THREE.PointLight; sampled?: THREE.Color }>;
+    scaleExpand?: { factor: number; center: THREE.Vector3; origPosition: THREE.Vector3; origScale: THREE.Vector3 };
+    previous: string }> = [];
   let lightCount = 0;
   const bindings = new Map<THREE.Mesh, EmergencyLight[]>();
   for (const light of emergencyPlaybackLights(lights)) for (const part of light.partIds || []) for (const mesh of nodes.partMeshes.get(part) || []) {
     if (!isEmergencyEmissiveShader(mesh.userData.authoredShader || '')) continue;
     const group = bindings.get(mesh) || []; group.push(light); bindings.set(mesh, group);
+  }
+  // Compute union bounding boxes per boneName so multi-mesh sirens (e.g. left + right grill pods on one siren bone)
+  // expand around the exact shared bone pivot C rather than each sub-mesh's individual center.
+  const boneUnionBoxes = new Map<string, THREE.Box3>();
+  for (const [mesh] of bindings) {
+    const boneKey = typeof mesh.userData.boneName === 'string' ? mesh.userData.boneName.toLowerCase() : '';
+    const posAttr = mesh.geometry.getAttribute('position');
+    if (!boneKey || !posAttr || posAttr.count === 0) continue;
+    const box = new THREE.Box3().setFromBufferAttribute(posAttr as THREE.BufferAttribute);
+    const existing = boneUnionBoxes.get(boneKey);
+    if (existing) existing.union(box); else boneUnionBoxes.set(boneKey, box);
   }
   const texture = bindings.size ? coronaTexture() : null;
   for (const [mesh, candidates] of bindings) {
@@ -41,26 +55,52 @@ export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: E
     const emissive = clones.filter((material): material is THREE.MeshStandardMaterial => material instanceof THREE.MeshStandardMaterial);
     if (!emissive.length) continue;
     originals.set(mesh, mesh.material); mesh.material = Array.isArray(mesh.material) ? clones : clones[0];
+
+    // Detect Non-ELS scale-hidden siren mesh (shrunk to 1/scaleFactor in native YFT, expands to 1:1 around shared bone pivot when ON).
+    const maxScaleFactor = Math.max(1, ...bound.map(l => l.playback?.scaleFactor ?? 1));
+    let scaleExpand: { factor: number; center: THREE.Vector3; origPosition: THREE.Vector3; origScale: THREE.Vector3 } | undefined;
+    const posAttr = mesh.geometry.getAttribute('position');
+    if (maxScaleFactor > 1 && posAttr && posAttr.count > 0) {
+      const boneKey = typeof mesh.userData.boneName === 'string' ? mesh.userData.boneName.toLowerCase() : '';
+      const box = (boneKey && boneUnionBoxes.get(boneKey)) || new THREE.Box3().setFromBufferAttribute(posAttr as THREE.BufferAttribute);
+      const span = box.getSize(new THREE.Vector3()).length();
+      if (span > 0 && span < 0.15) {
+        const origPosition = mesh.position.clone();
+        const origScale = mesh.scale.clone();
+        originalTransforms.set(mesh, { position: origPosition, scale: origScale });
+        scaleExpand = { factor: maxScaleFactor, center: box.getCenter(new THREE.Vector3()), origPosition, origScale };
+      }
+    }
+
     // Unknown configuration uses its actual authored texture colors; never invent a red/blue assignment.
     const knownColor = bound.some(light => light.kind !== 'unsupported');
     const mappedSurface = emissive.some(material => !!(material.emissiveMap || material.map)?.image);
     for (const material of emissive) { material.emissiveMap = mappedSurface || !knownColor ? material.emissiveMap || material.map : null; material.needsUpdate = true; }
     const glows: Array<{ sprite: THREE.Sprite; lamp?: THREE.PointLight; sampled?: THREE.Color }> = [];
+    const glowHost = scaleExpand && mesh.parent ? mesh.parent : mesh;
+    if (scaleExpand) mesh.updateMatrix();
+    let channelLampAssigned = false;
     for (const region of emergencyEmitterRegions(mesh)) {
       const sampled = sampleEmergencyEmitterColor(mesh, emissive[0].emissiveMap || emissive[0].map, region);
       if (!knownColor && !sampled) continue;
+      const effectiveSpan = scaleExpand ? region.span * scaleExpand.factor : region.span;
+      const expandedLocalCenter = scaleExpand
+        ? scaleExpand.center.clone().addScaledVector(region.center.clone().sub(scaleExpand.center), scaleExpand.factor)
+        : region.center;
+      const glowPos = glowHost === mesh ? expandedLocalCenter : expandedLocalCenter.clone().applyMatrix4(mesh.matrix);
       const material = new THREE.SpriteMaterial({ map: texture, color: '#FFFFFF', transparent: true, blending: THREE.AdditiveBlending, depthTest: true, depthWrite: false, toneMapped: false });
-      materials.push(material); const glow = new THREE.Sprite(material); glow.position.copy(region.center); glow.scale.setScalar(Math.max(.14, Math.min(.45, region.span * 1.5)) * Math.sqrt(gain));
-      glow.userData.emergencyDiagnostic = true; glow.raycast = () => {}; mesh.add(glow); objects.push(glow);
+      materials.push(material); const glow = new THREE.Sprite(material); glow.position.copy(glowPos); glow.scale.setScalar(Math.max(.14, Math.min(.45, effectiveSpan * 1.5)) * Math.sqrt(gain));
+      glow.userData.emergencyDiagnostic = true; glow.raycast = () => {}; glowHost.add(glow); objects.push(glow);
       let lamp: THREE.PointLight | undefined;
-      if (lightCount < 8) {
-        lamp = new THREE.PointLight('#FFFFFF', 0, 2.2, 2); lamp.position.copy(region.center); lamp.castShadow = false;
-        lamp.userData.emergencyDiagnostic = true; mesh.add(lamp); objects.push(lamp);
+      if (!channelLampAssigned && lightCount < 12) {
+        lamp = new THREE.PointLight('#FFFFFF', 0, 2.2, 2); lamp.position.copy(glowPos); lamp.castShadow = false;
+        lamp.userData.emergencyDiagnostic = true; glowHost.add(lamp); objects.push(lamp);
         lightCount++;
+        channelLampAssigned = true;
       }
       glows.push({ sprite: glow, lamp, sampled: sampled || undefined });
     }
-    channels.push({ mesh, lights: bound, materials: emissive, mappedSurface, glows, previous: '' });
+    channels.push({ mesh, lights: bound, materials: emissive, mappedSurface, glows, scaleExpand, previous: '' });
   }
   let disposed = false;
   const update = (elapsed: number): boolean => {
@@ -75,6 +115,20 @@ export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: E
       const intensity = active.length ? Math.max(...active.map(light => Math.min(8, effectiveEmergencyPlayback(light, controls)?.intensity ?? 1))) : 0;
       const signature = `${intensity}:${color}`; if (channel.previous === signature) continue;
       channel.previous = signature; changed = true;
+      if (channel.scaleExpand) {
+        const { factor, center, origPosition, origScale } = channel.scaleExpand;
+        if (intensity > 0) {
+          channel.mesh.scale.set(origScale.x * factor, origScale.y * factor, origScale.z * factor);
+          channel.mesh.position.set(
+            origPosition.x + center.x * origScale.x * (1 - factor),
+            origPosition.y + center.y * origScale.y * (1 - factor),
+            origPosition.z + center.z * origScale.z * (1 - factor)
+          );
+        } else {
+          channel.mesh.scale.copy(origScale);
+          channel.mesh.position.copy(origPosition);
+        }
+      }
       for (const material of channel.materials) {
         material.emissive.set(channel.mappedSurface ? '#FFFFFF' : color);
         material.emissiveIntensity = intensity * 3 * gain;
@@ -91,6 +145,7 @@ export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: E
   const dispose = () => {
     if (disposed) return; disposed = true;
     for (const [mesh, material] of originals) mesh.material = material;
+    for (const [mesh, t] of originalTransforms) { mesh.position.copy(t.position); mesh.scale.copy(t.scale); }
     for (const object of objects) object.removeFromParent();
     for (const material of materials) material.dispose();
     texture?.dispose();

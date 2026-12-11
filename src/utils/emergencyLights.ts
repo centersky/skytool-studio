@@ -1,3 +1,5 @@
+import type { ElsExtraCandidate } from './elsToNonEls.ts';
+
 export interface EmergencyLight {
   id: string;
   label: string;
@@ -14,7 +16,7 @@ export interface EmergencyLight {
   shadeReferences?: EmergencyShadePalette;
   effect?: 'configuration' | 'appearance' | 'emitter';
   sirenIndex?: number;
-  playback?: { sequencer: number; bpm: number; multiples: number; flash?: boolean; intensity?: number; timeMultiplier?: number };
+  playback?: { sequencer: number; bpm: number; multiples: number; flash?: boolean; intensity?: number; timeMultiplier?: number; scaleFactor?: number };
   configuration?: { editable: boolean; reason?: string; group?: number };
   confirmed: boolean;
   mechanisms: string[];
@@ -22,6 +24,9 @@ export interface EmergencyLight {
   shared: boolean;
   editable: boolean;
   reason?: string;
+  zone?: 'Roof' | 'Front' | 'Rear' | 'Side' | 'Body';
+  tier?: 'upper' | 'lower';
+  centroid?: [number, number, number];
   preview?: { data: string; format: string; width: number; height: number; sampled?: boolean };
 }
 
@@ -30,6 +35,9 @@ export interface EmergencyInspection {
   warnings: string[];
   missingFiles: string[];
   assetFingerprint: string;
+  elsExtras?: ElsExtraCandidate[];
+  sirenSettingId?: number;
+  sequencerBpm?: number;
   shadeMatchingVersion?: number;
   embeddedTextureVersion?: number;
   patchExportVersion?: number;

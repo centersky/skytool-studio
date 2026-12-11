@@ -115,7 +115,7 @@ export const ImportExportPanel: React.FC<ImportExportPanelProps> = ({
             type="file"
             multiple
             data-testid="global-yft-file-input"
-            accept=".yft,.ydr,.xml,.ytd,.dds,.obj,.glb,.gltf,.png,.jpg,.jpeg,.webp"
+            accept=".yft,.ydr,.xml,.ytd,.dds,.obj,.glb,.gltf,.png,.jpg,.jpeg,.webp,.meta"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files.length > 0) {

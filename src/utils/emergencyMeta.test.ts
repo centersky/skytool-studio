@@ -68,3 +68,17 @@ test('META setting BPM patches once and affects all supported sirens while prese
   const output = patchEmergencyMeta('rescue.yft', docs, [], true, { edits: [], bpm: 300 });
   assert.equal(output.get('carcols.meta'), text.replace('sequencerBpm value="120"', 'sequencerBpm value="300"'));
 });
+
+test('META parses signed 32-bit decimal color and sequencer masks and case-insensitive boolean flags', () => {
+  const signedCols = '<?xml version="1.0" encoding="UTF-8"?><CVehicleModelInfoVarGlobal><Sirens><Item><id value="42"/><sequencerBpm value="600"/><sirens><Item><color value="-65536"/><rotate value="False"/><flash value="True"/><intensity value="1.5"/><flashiness><sequencer value="-1431655766"/><multiples value="2"/><syncToBpm value="True"/></flashiness></Item></sirens></Item></Sirens></CVehicleModelInfoVarGlobal>';
+  const result = inspectEmergencyMeta('rescue.yft', [{ name: 'carcols.meta', text: signedCols }, { name: 'carvariations.meta', text: variations }]);
+  assert.equal(result.lights.length, 1);
+  assert.equal(result.lights[0].color, '#FF0000');
+  assert.equal(result.lights[0].playback?.sequencer, 0xaaaaaaaa);
+  assert.equal(result.lights[0].configuration?.editable, true);
+  const patched = patchEmergencyMeta('rescue.yft', [{ name: 'carcols.meta', text: signedCols }, { name: 'carvariations.meta', text: variations }], [{ id: result.lights[0].id, color: '#0000FF' }], true, { edits: [{ id: result.lights[0].id, sequencer: 0x00050005, phase: 4 }] });
+  const reopened = inspectEmergencyMeta('rescue.yft', [...patched].map(([name, text]) => ({ name, text })));
+  assert.equal(reopened.lights[0].color, '#0000FF');
+  assert.equal(reopened.lights[0].playback?.sequencer, 0x00500050);
+});
+

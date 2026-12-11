@@ -4,7 +4,11 @@ import type { PoolClient } from 'pg';
 import { STUDIO_FEATURES, CREDIT_LIMIT } from '../../src/utils/studioCreditFeatures.ts';
 
 export class CreditError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
 }
 export function ensureCredit(condition: unknown, status: number, message: string): asserts condition {
   if (!condition) throw new CreditError(status, message);

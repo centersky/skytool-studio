@@ -20,7 +20,7 @@ function parseXml(text: string): XmlElement {
     const close = /^<\/([\w:.-]+)\s*>$/.exec(token);
     if (close) { if (stack.length < 2 || stack.pop()!.name !== close[1]) throw new Error('Malformed META XML closing tag.'); continue; }
     const tag = /^<([A-Za-z_][\w:.-]*)([\s\S]*?)(\/?)>$/.exec(token);
-    if (!tag || ++nodes > 50000 || stack.length > 64) throw new Error('Malformed or excessive META XML.');
+    if (!tag || ++nodes > 250000 || stack.length > 64) throw new Error('Malformed or excessive META XML.');
     const node: XmlElement = { name: tag[1], children: [], attrs: new Map(), text: '' };
     const attrRe = /\s+([\w:.-]+)\s*=\s*(["'])([\s\S]*?)\2/g;
     let attr: RegExpExecArray | null, consumed = 0;
@@ -43,8 +43,18 @@ const child = (node: XmlElement, name: string) => {
 };
 const items = (node?: XmlElement) => node?.children.filter(c => c.name === 'Item') || [];
 function uint(value?: string): number | undefined {
-  if (!value || !/^(?:0x[\da-f]+|\d+)$/i.test(value)) return undefined;
-  const n = Number(value); return Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff ? n : undefined;
+  const trimmed = value?.trim();
+  if (!trimmed || !/^(?:0x[\da-f]+|\d+)$/i.test(trimmed)) return undefined;
+  const n = Number(trimmed); return Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff ? n : undefined;
+}
+function bitmask32(value?: string): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^(?:0x[\da-f]+|-?\d+)$/i.test(trimmed)) return undefined;
+  const n = Number(trimmed);
+  if (!Number.isSafeInteger(n)) return undefined;
+  if (n >= 0 && n <= 0xffffffff) return n >>> 0;
+  if (n >= -0x80000000 && n < 0) return n >>> 0;
+  return undefined;
 }
 function finiteFloat(value?: string): number | undefined {
   if (!value || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) return undefined;
@@ -67,47 +77,64 @@ function analyze(model: string, documents: EmergencyMetaDocument[]) {
   if (setting && !matches.length) missingFiles.push(`carcols.meta with Sirens setting id=${setting}`);
   const consumers = variations.filter(v => v.setting === setting).map(v => v.model).filter((v): v is string => !!v);
   const bindings = matches.flatMap(({ doc, item }) => items(child(item, 'sirens')).map((entry, index) => {
-    const attr = child(entry, 'color')?.attrs.get('value'), packed = uint(attr?.value);
+    const attr = child(entry, 'color')?.attrs.get('value'), packed = bitmask32(attr?.value);
     const light: EmergencyLight = { id: `siren:${doc.name}:${setting}:${index}`, label: `Siren ${index + 1}`, kind: 'siren', file: doc.name,
       color: packed === undefined ? '#FFFFFF' : rgbColor((packed >>> 16) & 255, (packed >>> 8) & 255, packed & 255),
       boneNames: [`siren${index + 1}`], componentIds: [], sirenIndex: index + 1, confirmed: true, mechanisms: ['Siren configuration'],
       affected: [...new Set(consumers)], shared: new Set(consumers).size > 1, editable: !!attr && packed !== undefined,
       reason: packed === undefined ? 'Missing or invalid original siren color value.' : undefined };
-    const flashiness = child(entry, 'flashiness'), sequencer = flashiness && uint(child(flashiness, 'sequencer')?.attrs.get('value')?.value);
+    const flashiness = child(entry, 'flashiness'), sequencer = flashiness && bitmask32(child(flashiness, 'sequencer')?.attrs.get('value')?.value);
     const bpm = uint(child(item, 'sequencerBpm')?.attrs.get('value')?.value);
     if (sequencer !== undefined && bpm && bpm <= 10000) {
       const multiples = uint(flashiness && child(flashiness, 'multiples')?.attrs.get('value')?.value);
       const intensityValue = child(entry, 'intensity')?.attrs.get('value')?.value;
       const intensity = intensityValue === undefined ? undefined : Number(intensityValue);
-      const flash = child(entry, 'flash')?.attrs.get('value')?.value;
+      const flash = child(entry, 'flash')?.attrs.get('value')?.value?.trim().toLowerCase();
+      const scaleAttr = child(entry, 'scale')?.attrs.get('value')?.value?.trim().toLowerCase();
+      const rawScaleFactor = uint(child(entry, 'scaleFactor')?.attrs.get('value')?.value);
+      const scaleFactor = scaleAttr === 'true' && rawScaleFactor && rawScaleFactor > 1 && rawScaleFactor <= 255 ? rawScaleFactor : undefined;
       light.playback = { sequencer, bpm, multiples: multiples && multiples <= 255 ? multiples : 1,
         flash: flash === 'false' ? false : flash === 'true' ? true : undefined,
-        intensity: intensity !== undefined && Number.isFinite(intensity) && intensity >= 0 ? Math.min(intensity, 8) : undefined };
+        intensity: intensity !== undefined && Number.isFinite(intensity) && intensity >= 0 ? Math.min(intensity, 8) : undefined,
+        ...(scaleFactor ? { scaleFactor } : {}) };
     }
     const attribute = (node: XmlElement | undefined, name: string) => node && child(node, name)?.attrs.get('value');
     const controlAttrs = { sequencer: attribute(flashiness, 'sequencer'), multiples: attribute(flashiness, 'multiples'),
       flash: attribute(entry, 'flash'), intensity: attribute(entry, 'intensity'), bpm: attribute(item, 'sequencerBpm') };
     const group = uint(attribute(entry, 'lightGroup')?.value);
     const multiplierAttr = attribute(item, 'timeMultiplier'), multiplier = multiplierAttr ? finiteFloat(multiplierAttr.value) : 1;
-    if (light.playback && multiplierAttr && multiplier !== undefined && multiplier > 0 && multiplier <= 100) light.playback.timeMultiplier = multiplier;
+    if (light.playback && multiplier !== undefined && multiplier > 0 && multiplier <= 100) {
+      if (multiplierAttr) light.playback.timeMultiplier = multiplier;
+    }
     const originalIntensity = finiteFloat(controlAttrs.intensity?.value);
     const validIntensity = originalIntensity !== undefined && originalIntensity >= 0 && originalIntensity <= 8;
     const multiple = uint(controlAttrs.multiples?.value);
+    const rotateVal = attribute(entry, 'rotate')?.value?.trim().toLowerCase();
+    const syncVal = attribute(flashiness, 'syncToBpm')?.value?.trim().toLowerCase();
+    const flashVal = controlAttrs.flash?.value?.trim().toLowerCase() || '';
     const reason = index >= 20 ? 'Only original siren1–siren20 slots are supported.'
-      : attribute(entry, 'rotate')?.value !== 'false' ? 'Rotating or unspecified sirens require a separate validated controller; flash editing is unsupported.'
-      : attribute(flashiness, 'syncToBpm')?.value !== 'true' ? 'Flashiness is not explicitly synchronized to BPM; original controller timing is preserved.'
-      : !light.editable || !light.playback || !validIntensity || !multiple || multiple > 255 || !['true', 'false'].includes(controlAttrs.flash?.value || '') || !multiplierAttr
+      : rotateVal !== 'false' ? 'Rotating or unspecified sirens require a separate validated controller; flash editing is unsupported.'
+      : syncVal !== 'true' ? 'Flashiness is not explicitly synchronized to BPM; original controller timing is preserved.'
+      : !light.editable || !light.playback || !validIntensity || !multiple || multiple > 255 || !['true', 'false'].includes(flashVal)
         || multiplier === undefined || multiplier <= 0 || multiplier > 100
         ? 'Missing, invalid or unsupported original flash, intensity, multiples, tempo or time multiplier attributes.' : undefined;
+    if (!reason && light.playback && light.playback.timeMultiplier === undefined) light.playback.timeMultiplier = 1;
     light.configuration = { editable: !reason, ...(reason ? { reason } : {}), ...(group !== undefined && group <= 255 ? { group } : {}) };
     return { light, attr, packed, doc, controlAttrs };
   }));
-  return { bindings, warnings, missingFiles };
+  const matchedBpm = matches[0] ? uint(child(matches[0].item, 'sequencerBpm')?.attrs.get('value')?.value) : undefined;
+  return { bindings, warnings, missingFiles, sirenSettingId: setting && matches.length ? setting : undefined, sequencerBpm: matchedBpm };
 }
 
 export function inspectEmergencyMeta(model: string, documents: EmergencyMetaDocument[]) {
   const result = analyze(model, documents);
-  return { lights: result.bindings.map(b => b.light), warnings: result.warnings, missingFiles: result.missingFiles };
+  return {
+    lights: result.bindings.map(b => b.light),
+    warnings: result.warnings,
+    missingFiles: result.missingFiles,
+    ...(result.sirenSettingId ? { sirenSettingId: result.sirenSettingId } : {}),
+    ...(result.sequencerBpm ? { sequencerBpm: result.sequencerBpm } : {}),
+  };
 }
 
 export function patchEmergencyMeta(model: string, documents: EmergencyMetaDocument[], edits: EmergencyColorEdit[], acknowledgeShared: boolean, controls: EmergencyControls = EMPTY_EMERGENCY_CONTROLS) {

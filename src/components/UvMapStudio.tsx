@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, Grid } from 'lucide-react';
 import type { YtdTextureEntry } from '../utils/rageFormats';
 import { renderVehicleUvTemplateToCanvas, type UvTemplateDisplayMode, type VehicleUvLayoutAnalysis } from '../utils/liveryUvMapper';
@@ -13,6 +13,7 @@ export interface TemplateExportConfig {
   showLabels?: boolean;
   showGuides?: boolean;
   guidesOnlyOverlay?: boolean;
+  wireframeColor?: string;
   targetTextureName: string;
 }
 
@@ -54,6 +55,7 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
   const [resolution, setResolution] = useState<number | 'original'>('original');
   const [background, setBackground] = useState<'white' | 'transparent'>('white');
   const [mode, setMode] = useState<UvTemplateDisplayMode>('clean_template');
+  const [lineColor, setLineColor] = useState<'#1F2937' | '#64748B' | '#F8FAFC'>('#1F2937');
   const [labels, setLabels] = useState(false);
   const [guides, setGuides] = useState(false);
   const [preview, setPreview] = useState<'template' | 'livery'>('template');
@@ -66,6 +68,7 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
   const selection = uvLayoutAnalysis?.boneIslands?.find((island) => island.id === selectedUvIslandId && normalizeTextureTarget(island.textureTarget || '') === normalizeTextureTarget(target || ''));
   const shared = selection && (selection.overlapsWithIslandIds?.length || selection.selfOverlapping);
   const fieldClass = 'w-full bg-[#1D1D1D] border border-[#484848] rounded px-2 py-1.5 text-xs text-[#EEEEEE]';
+  const effectiveLineColor = background === 'white' && lineColor === '#F8FAFC' ? '#1F2937' : lineColor;
   useEffect(() => { setFocusedPartId(null); }, [selectedPartId, target, vehicleName]);
 
   useEffect(() => {
@@ -79,6 +82,7 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
       uvDisplayMode: mode,
       targetTextureName: target,
       templateStyle: background,
+      wireframeColor: effectiveLineColor,
       showPanelLabels: labels,
       showBeltlineGuides: guides,
       selectedIslandId: selectedUvIslandId,
@@ -95,7 +99,7 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
         canvas.getContext('2d')!.drawImage(copy, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       }
     }
-  }, [uvLayoutAnalysis, target, size.width, size.height, mode, background, labels, guides, selectedUvIslandId, preview, focusedPartId]);
+  }, [uvLayoutAnalysis, target, size.width, size.height, mode, background, effectiveLineColor, labels, guides, selectedUvIslandId, preview, focusedPartId]);
 
   const exportTemplate = (overlay = false) => {
     if (!canExport || !target) return;
@@ -106,6 +110,7 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
       showLabels: labels,
       showGuides: guides,
       guidesOnlyOverlay: overlay,
+      wireframeColor: effectiveLineColor,
       targetTextureName: target,
     });
   };
@@ -161,7 +166,7 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
               <button type="button" aria-pressed={preview === 'template'} onClick={() => setPreview('template')} className={`flex-1 rounded py-1 ${preview === 'template' ? 'bg-[#4772B3] text-white' : 'hover:bg-[#3D3D3D]'}`}>Template</button>
               <button type="button" aria-pressed={preview === 'livery'} disabled={!source?.dataUrl} onClick={() => setPreview('livery')} className={`flex-1 rounded py-1 disabled:opacity-40 ${preview === 'livery' ? 'bg-[#4772B3] text-white' : 'hover:bg-[#3D3D3D]'}`}>Existing livery</button>
             </div>
-            <div className="p-2" style={{ backgroundImage: 'conic-gradient(#EEEEEE 25%, #CCCCCC 0 50%, #EEEEEE 0 75%, #CCCCCC 0)', backgroundSize: '16px 16px' }}>
+            <div className="p-2" style={{ backgroundImage: effectiveLineColor === '#F8FAFC' && background === 'transparent' ? 'conic-gradient(#2A2A2A 25%, #1E1E1E 0 50%, #2A2A2A 0 75%, #1E1E1E 0)' : 'conic-gradient(#EEEEEE 25%, #CCCCCC 0 50%, #EEEEEE 0 75%, #CCCCCC 0)', backgroundSize: '16px 16px' }}>
               {preview === 'livery' && source?.dataUrl ? (
                 <img className="block w-full h-auto" src={source.dataUrl} alt={`${target} existing livery`} />
               ) : (
@@ -182,6 +187,14 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
                 <option value="panel_guides">Panel Guides</option>
                 <option value="technical_wireframe">Technical Wireframe</option>
               </select>
+              <label className="block space-y-1">
+                <span>Outline color</span>
+                <select aria-label="Template outline color" className={fieldClass} value={effectiveLineColor} onChange={(event) => setLineColor(event.target.value as '#1F2937' | '#64748B' | '#F8FAFC')}>
+                  <option value="#1F2937">Dark (default)</option>
+                  <option value="#64748B">Slate gray</option>
+                  {background === 'transparent' && <option value="#F8FAFC">White (dark editors)</option>}
+                </select>
+              </label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={labels} onChange={(event) => setLabels(event.target.checked)} />Panel labels</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={guides} onChange={(event) => setGuides(event.target.checked)} />Body height guide</label>
               <button type="button" disabled={!canExport} onClick={() => exportTemplate(true)} className="border border-[#484848] rounded px-2 py-1 disabled:opacity-40 hover:bg-[#383838]">Export guides as separate PNG</button>

@@ -28,6 +28,7 @@ export function emergencyFlashLevel(light: EmergencyLight, elapsed: number, mode
   }
   // Canonical siren index determines phase; input order/selection never changes the pattern.
   const index = light.sirenIndex ?? Number(light.boneNames.find(isEmergencyBone)?.match(/\d+$/)?.[0] || 1);
-  const step = Math.floor(seconds * 8) % 8;
+  const fallbackHz = (controls.bpm ?? 480) / 60;
+  const step = Math.floor(seconds * fallbackHz) % 8;
   return Math.floor(step / 4) === ((index - 1) % 2) && step % 2 === 0 ? 1 : 0;
 }

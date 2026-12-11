@@ -64,25 +64,49 @@ export function renderVehicleUvTemplateToCanvas(
   const islands = (analysis?.boneIslands || []).filter((island) => !target || normalizeTextureTarget(island.textureTarget || 'sign_1') === target);
   const labels = options.showPanelLabels ?? mode === 'panel_guides';
   const beltlines = options.showBeltlineGuides ?? mode === 'panel_guides';
-  const lineWidth = Math.max(1, w / 2048);
+  const lineWidth = Math.max(1, Math.max(w, h) / 2048);
   const selected = (island: typeof islands[number]) => options.selectedIslandId
     ? island.id === options.selectedIslandId : Boolean(options.selectedPanel && island.panelId === options.selectedPanel);
+  const isLightLineColor = (color?: string) => {
+    const match = /^#([0-9a-f]{6})$/i.exec((color || '').trim());
+    if (!match) return false;
+    const n = parseInt(match[1], 16);
+    const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+    return lum >= 180;
+  };
+  const technicalStroke = isLightLineColor(options.wireframeColor) ? 'rgba(226, 232, 240, 0.55)' : '#64748B';
 
+  const TRIANGLE_BATCH_FLOATS = 4096 * 6;
+  const EDGE_BATCH_COUNT = 8192;
   const traceTriangles = (triangles: Float32Array) => {
     ctx.beginPath();
     traceUvTrianglesPath(ctx, triangles, w, h);
   };
+  const strokeTrianglesBatched = (triangles: Float32Array) => {
+    for (let start = 0; start < triangles.length; start += TRIANGLE_BATCH_FLOATS) {
+      ctx.beginPath();
+      traceUvTrianglesPath(ctx, triangles.subarray(start, Math.min(start + TRIANGLE_BATCH_FLOATS, triangles.length)), w, h);
+      ctx.stroke();
+    }
+  };
   const strokeEdges = (edges: Float32Array) => {
-    ctx.beginPath();
     const drawn = new Set<string>();
+    let pending = 0;
+    ctx.beginPath();
     for (let i = 0; i + 3 < edges.length; i += 4) {
       const key = [`${edges[i]},${edges[i+1]}`, `${edges[i+2]},${edges[i+3]}`].sort().join('|');
       if (drawn.has(key)) continue;
       drawn.add(key);
       ctx.moveTo(edges[i]*w, (1-edges[i+1])*h);
       ctx.lineTo(edges[i+2]*w, (1-edges[i+3])*h);
+      pending++;
+      if (pending >= EDGE_BATCH_COUNT) {
+        ctx.stroke();
+        ctx.beginPath();
+        pending = 0;
+      }
     }
-    ctx.stroke();
+    if (pending > 0) ctx.stroke();
   };
 
   ctx.save();
@@ -107,7 +131,8 @@ export function renderVehicleUvTemplateToCanvas(
       traceTriangles(island.uvTriangles); ctx.fillStyle = 'rgba(245,158,11,0.22)'; ctx.fill();
     }
     if (mode === 'technical_wireframe' && !overlay) {
-      traceTriangles(island.uvTriangles); ctx.strokeStyle = '#64748B'; ctx.lineWidth = lineWidth*0.65; ctx.stroke();
+      ctx.strokeStyle = technicalStroke; ctx.lineWidth = lineWidth*0.65;
+      strokeTrianglesBatched(island.uvTriangles);
     }
     ctx.strokeStyle = selected(island) ? '#D97706' : mode === 'panel_guides' || overlay ? island.colorHex : options.wireframeColor || '#1F2937';
     ctx.lineWidth = selected(island) ? lineWidth*1.8 : lineWidth;
@@ -117,7 +142,7 @@ export function renderVehicleUvTemplateToCanvas(
   // An unlabelled stream can still produce exact UV boundaries, but never invented panel rectangles.
   if (!islands.length && !analysis?.boneIslands?.length && !target && uvTriangles?.length && !overlay) {
     ctx.strokeStyle = options.wireframeColor || '#1F2937'; ctx.lineWidth = lineWidth;
-    if (mode === 'technical_wireframe') { traceTriangles(uvTriangles); ctx.stroke(); }
+    if (mode === 'technical_wireframe') strokeTrianglesBatched(uvTriangles);
     else strokeEdges(extractUvBoundaryEdges(uvTriangles));
   }
 

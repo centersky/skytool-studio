@@ -19,7 +19,8 @@ export async function ledger(db: PoolClient, userId: string, kind: string, delta
 }
 export class CreditService {
   readonly worker = randomUUID();
-  constructor(readonly pool: pg.Pool) {}
+  readonly pool: pg.Pool;
+  constructor(pool: pg.Pool) { this.pool = pool; }
   async wallet(userId: string) {
     const wallet = (await this.pool.query('SELECT balance,reserved FROM studio_wallets WHERE user_id=$1', [userId])).rows[0];
     ensureCredit(wallet, 404, 'Wallet not found.');

@@ -5,6 +5,7 @@ dist/
 coverage/
 .local/
 .aistudio/
+.playwright-cli/
 tools/**/bin/
 tools/**/obj/
 .DS_Store

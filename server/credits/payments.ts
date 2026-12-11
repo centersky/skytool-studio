@@ -31,7 +31,16 @@ export async function applyPaymentSnapshot(pool: pg.Pool, snapshot: PaymentSnaps
 }
 
 export class CreditPayments {
-  constructor(readonly pool: pg.Pool, readonly stripe: Stripe, readonly origin: string, readonly live: boolean) {}
+  readonly pool: pg.Pool;
+  readonly stripe: Stripe;
+  readonly origin: string;
+  readonly live: boolean;
+  constructor(pool: pg.Pool, stripe: Stripe, origin: string, live: boolean) {
+    this.pool = pool;
+    this.stripe = stripe;
+    this.origin = origin;
+    this.live = live;
+  }
   async checkout(userId: string, packageId: string, key: string) {
     requestKey(key); ensureCredit(uuidPattern.test(packageId || ''), 400, 'Select a valid credit package.');
     const order = await transaction(this.pool, async db => {

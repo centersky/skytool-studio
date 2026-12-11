@@ -14,6 +14,18 @@ import { validateAppearanceScope, linkEmergencyPeerShades, type AppearanceBounds
 import { emergencyTextureOwner, emergencyTextureOwnerKey } from './emergencyTextureOwnership.ts';
 import { selectEmergencyPatchAssets, EMERGENCY_PATCH_INSTRUCTIONS } from './emergencyPatch.ts';
 import { assertEmergencyControlBindings, validateEmergencyControls, EMPTY_EMERGENCY_CONTROLS, type EmergencyControls } from '../src/utils/emergencyConfiguration.ts';
+import { packageFiveMResourceEntries } from '../src/utils/fivemResourcePack.ts';
+import { ensureCompleteFiveMMetaFiles, type VehicleBoundsMeters } from '../src/utils/vehicleMetaGenerator.ts';
+
+import {
+  inspectMetaSettingsBuiltin,
+  inspectNativeBuiltin,
+  type NativeLight,
+  type ModelReport,
+  type TextureReport,
+  type DictionaryReport,
+  type NativeReport,
+} from './nativeEmergencyInspector.ts';
 
 const ensure: (value: unknown, message: string) => asserts value = (value, message) => { if (!value) throw new Error(message); };
 const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
@@ -21,26 +33,25 @@ const emissiveHashes = new Set(EMERGENCY_EMISSIVE_SHADERS.flatMap(name => [rageJ
 const diffuseHashes = new Set(['DiffuseSampler', 'TextureSampler', 'diffuseTex'].map(rageJoaat));
 const textureKey = (name: unknown) => typeof name === 'string' && name.trim() && !/^(none|null)$/i.test(name) ? name.toLowerCase() : null;
 interface Asset { name: string; bytes: Uint8Array }
-interface NativeLight { address: number; length: number; owners: number; boneNames: string[]; color: string; volumeColor: string; bone: string | null; flashiness: number; flags: number; intensity: number }
-interface ModelReport { file: string; sha256: string; skeletonFingerprint: string; geometries: number; nativeLayout: NativeDescriptor[]; emergencyLights: NativeLight[];
-  textureReferences: Array<{ shaderHash: number; samplerHash: number; texture: string; embeddedAddress: number; diffuseReuse: boolean }>;
-  embeddedTextures: TextureReport[];
-  vertexBuffers: Array<{ address: number; sha256: string }> }
-interface TextureReport { name: string; address: number; length: number; width: number; height: number; levels: number; stride: number; format: string; payloadHash: string; identity: string; metadata: string }
-interface DictionaryReport { file: string; sha256: string; textures: TextureReport[] }
-interface NativeReport { emergencyLightsVersion: number; models: ModelReport[]; inventories: DictionaryReport[];
-  emergencyControlsVersion?: number;
-  metaSettings?: Array<{ file: string; settings: Array<{ id: number; bpm: number; timeMultiplier: number;
-    lights: Array<{ color: string; sequencer: number; multiples: number; flash: boolean; intensity: number }> }> }> }
 interface Resource { asset: Asset; bytes: Uint8Array; system: number }
 interface Binding { light: EmergencyLight; native?: NativeLight; texture?: TextureReport }
-interface Loaded { assets: Asset[]; report: NativeReport; bindings: Binding[]; inspection: EmergencyInspection; metadata: EmergencyMetaDocument[]; resources: Map<string, Resource> }
+interface Loaded { assets: Asset[]; report: NativeReport; bindings: Binding[]; inspection: EmergencyInspection; metadata: EmergencyMetaDocument[]; resources: Map<string, Resource>; vehicleBoundsMeters: VehicleBoundsMeters | null }
 
-export async function emergencyLightsCapabilities() {
+async function hasExternalNativeInspector() {
   const marker = await readFile(path.join(path.dirname(nativeAssetTool), 'emergency-lights-version.txt'), 'utf8').catch(() => '');
   const available = marker.trim() === '2' && await access(nativeAssetTool).then(() => true, () => false);
   const controlMarker = await readFile(path.join(path.dirname(nativeAssetTool), 'emergency-controls-version.txt'), 'utf8').catch(() => '');
-  return { available, configurationAvailable: available && controlMarker.trim() === '1', reason: available ? null : 'Install/update the native light inspector: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-asset-export.ps1' };
+  return { available, configurationAvailable: available && controlMarker.trim() === '1' };
+}
+
+export async function emergencyLightsCapabilities() {
+  const external = await hasExternalNativeInspector();
+  return {
+    available: true,
+    configurationAvailable: true,
+    engine: external.available && external.configurationAvailable ? 'codewalker' : 'builtin_rsc7',
+    reason: null,
+  };
 }
 
 async function resource(asset: Asset): Promise<Resource> {
@@ -96,6 +107,14 @@ function texturePreview(source: Uint8Array, entry: TextureReport): NonNullable<E
 }
 
 async function inspectNative(assets: Asset[], work: string, includeMeta = false): Promise<NativeReport> {
+  const external = await hasExternalNativeInspector();
+  if (!external.available || (includeMeta && !external.configurationAvailable)) {
+    const result = await inspectNativeBuiltin(assets, includeMeta);
+    for (const item of [...result.models, ...result.inventories]) {
+      ensure(item.sha256 === hash(assets.find(a => a.name === item.file)!.bytes), 'Independent native input hash mismatch.');
+    }
+    return result;
+  }
   const models: string[] = [], inventories: string[] = [];
   let completeResourceBytes = 0;
   for (const asset of assets.filter(a => /\.(yft|ytd)$/i.test(a.name))) {
@@ -119,6 +138,7 @@ async function inspectNative(assets: Asset[], work: string, includeMeta = false)
   await writeFile(job, JSON.stringify({ models, inventories, dictionaries: [], metadata }));
   await runNativeAssetTool(job, report);
   const result: NativeReport = JSON.parse(await readFile(report, 'utf8'));
+  if (!result.reader) result.reader = 'CodeWalker.Core';
   if (includeMeta) ensure(result.emergencyControlsVersion === 1 && result.metaSettings?.length === metadata.length, 'Update the native exporter to independently verify siren controls.');
   ensure(result.emergencyLightsVersion === 2 && result.models?.length === models.length && result.inventories?.length === inventories.length
     && result.models.every(m => Array.isArray(m.embeddedTextures)), 'Update the native emergency light inspector.');
@@ -275,8 +295,165 @@ async function load(assets: Asset[], activeModel: string, work: string): Promise
   warnings.push('ELS XML and scripted lighting cannot be inferred from YFT/YTD alone. External controller edits, new lights, shader allocations and packed vertex light colors are unsupported.');
   warnings.push('Only supplied files are scanned. Shared siren settings or textures may also be used by resources that were not supplied.');
   if (!report.models.some(m => /_hi\.yft$/i.test(m.file))) warnings.push('No hi companion supplied; none will be synthesized.');
+  const activeReport = report.models.find(m => m.file === activeModel) || report.models[0];
+  const vehicleBounds = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+  if (activeReport) {
+    for (const c of activeReport.nativeLayout) {
+      const b = bounds.get(`${activeReport.file}:${c.id}`);
+      if (!b) continue;
+      for (let axis = 0; axis < 3; axis++) {
+        vehicleBounds.min[axis] = Math.min(vehicleBounds.min[axis], b.min[axis]);
+        vehicleBounds.max[axis] = Math.max(vehicleBounds.max[axis], b.max[axis]);
+      }
+    }
+  }
+  const hasVehicleBounds = Number.isFinite(vehicleBounds.min[0]);
+  const vLenY = Math.max(0.5, vehicleBounds.max[1] - vehicleBounds.min[1]);
+  const vHeightZ = Math.max(0.3, vehicleBounds.max[2] - vehicleBounds.min[2]);
+  const vHalfX = Math.max(0.25, (vehicleBounds.max[0] - vehicleBounds.min[0]) * 0.5);
+  const classifyCentroid = (centroid: [number, number, number]): { zone: 'Roof' | 'Front' | 'Rear' | 'Side' | 'Body'; tier: 'upper' | 'lower' } | null => {
+    if (!hasVehicleBounds) return null;
+    // GTA V native coordinates: X = right/left, Y = forward (+Y front, -Y rear), Z = up (+Z roof).
+    const relZ = (centroid[2] - vehicleBounds.min[2]) / vHeightZ;
+    const relY = (centroid[1] - vehicleBounds.min[1]) / vLenY;
+    const relX = Math.abs(centroid[0] - (vehicleBounds.min[0] + vehicleBounds.max[0]) * 0.5) / vHalfX;
+    let zone: 'Roof' | 'Front' | 'Rear' | 'Side' | 'Body';
+    if (relZ >= 0.72) zone = 'Roof';
+    else if (relY >= 0.72) zone = 'Front';
+    else if (relY <= 0.28) zone = 'Rear';
+    else if (relX >= 0.65) zone = 'Side';
+    else zone = 'Body';
+    return { zone, tier: relZ >= 0.62 ? 'upper' : 'lower' };
+  };
+
+  // Attach spatial zone/tier metadata to every detected light binding from active model geometry bounds.
+  if (activeReport && hasVehicleBounds) {
+    for (const { light } of bindings) {
+      const boneSet = new Set(light.boneNames.map(b => b.toLowerCase()));
+      const compSet = new Set(light.componentIds);
+      const matched = activeReport.nativeLayout.filter(c =>
+        (compSet.size > 0 && compSet.has(c.id))
+        || (boneSet.size > 0 && c.boneNames.some(b => boneSet.has(b.toLowerCase())))
+      );
+      if (!matched.length) continue;
+      const min: [number, number, number] = [Infinity, Infinity, Infinity];
+      const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+      for (const c of matched) {
+        const b = bounds.get(`${activeReport.file}:${c.id}`);
+        if (!b) continue;
+        for (let axis = 0; axis < 3; axis++) {
+          min[axis] = Math.min(min[axis], b.min[axis]);
+          max[axis] = Math.max(max[axis], b.max[axis]);
+        }
+      }
+      if (!Number.isFinite(min[0])) continue;
+      const centroid: [number, number, number] = [
+        (min[0] + max[0]) * 0.5,
+        (min[1] + max[1]) * 0.5,
+        (min[2] + max[2]) * 0.5,
+      ];
+      const classified = classifyCentroid(centroid);
+      if (classified) {
+        light.zone = classified.zone;
+        light.tier = classified.tier;
+        light.centroid = centroid;
+      }
+    }
+  }
+
+  const elsExtraMap = new Map<string, {
+    bone: string;
+    emissive: boolean;
+    vertexCount: number;
+    meshCount: number;
+    textures: Set<string>;
+    min: [number, number, number];
+    max: [number, number, number];
+  }>();
+  if (activeReport) {
+    for (const c of activeReport.nativeLayout) {
+      const assignment = c.assignments.find(a => a.index === c.shaderIndex);
+      const isEmissive = !!(assignment && emissiveHashes.has(assignment.shaderHash));
+      const texNames = assignment?.textures.filter(t => diffuseHashes.has(t.samplerHash) && textureKey(t.texture)).map(t => t.texture) || [];
+      const compBounds = bounds.get(`${activeReport.file}:${c.id}`);
+      for (const bone of c.boneNames) {
+        if (!/^extra_(?:[1-9]|1[0-2])$/i.test(bone)) continue;
+        const key = bone.toLowerCase();
+        const entry = elsExtraMap.get(key) || {
+          bone,
+          emissive: false,
+          vertexCount: 0,
+          meshCount: 0,
+          textures: new Set<string>(),
+          min: [Infinity, Infinity, Infinity] as [number, number, number],
+          max: [-Infinity, -Infinity, -Infinity] as [number, number, number],
+        };
+        if (isEmissive) entry.emissive = true;
+        entry.vertexCount += c.vertices;
+        entry.meshCount += 1;
+        for (const t of texNames) entry.textures.add(t);
+        if (compBounds) {
+          for (let axis = 0; axis < 3; axis++) {
+            entry.min[axis] = Math.min(entry.min[axis], compBounds.min[axis]);
+            entry.max[axis] = Math.max(entry.max[axis], compBounds.max[axis]);
+          }
+        }
+        elsExtraMap.set(key, entry);
+      }
+    }
+  }
+  const elsExtras = [...elsExtraMap.values()]
+    .map(e => {
+      let centroid: [number, number, number] | undefined;
+      let zone: 'Roof' | 'Front' | 'Rear' | 'Side' | 'Body' | undefined;
+      if (Number.isFinite(e.min[0])) {
+        centroid = [
+          (e.min[0] + e.max[0]) * 0.5,
+          (e.min[1] + e.max[1]) * 0.5,
+          (e.min[2] + e.max[2]) * 0.5,
+        ];
+        zone = classifyCentroid(centroid)?.zone;
+      }
+      return {
+        bone: e.bone,
+        emissive: e.emissive,
+        vertexCount: e.vertexCount,
+        meshCount: e.meshCount,
+        textures: [...e.textures],
+        ...(zone ? { zone } : {}),
+        ...(centroid ? { centroid } : {}),
+      };
+    })
+    .sort((a, b) => (Number(a.bone.split('_')[1]) || 0) - (Number(b.bone.split('_')[1]) || 0));
   const assetFingerprint = hash(JSON.stringify([activeModel, assets.map(a => [a.name, hash(a.bytes)]).sort((a, b) => a[0].localeCompare(b[0]))]));
-  return { assets, report, bindings, metadata, resources, inspection: { lights: bindings.map(b => b.light), warnings, missingFiles: [...new Set(missingFiles)], assetFingerprint, shadeMatchingVersion: 1, embeddedTextureVersion: 1, patchExportVersion: 1, configurationVersion: 1 } };
+  const vehicleBoundsMeters: VehicleBoundsMeters | null = hasVehicleBounds
+    ? {
+        width: Math.max(0.2, vehicleBounds.max[0] - vehicleBounds.min[0]),
+        length: Math.max(0.5, vehicleBounds.max[1] - vehicleBounds.min[1]),
+        height: Math.max(0.3, vehicleBounds.max[2] - vehicleBounds.min[2]),
+      }
+    : null;
+  return {
+    assets,
+    report,
+    bindings,
+    metadata,
+    resources,
+    vehicleBoundsMeters,
+    inspection: {
+      lights: bindings.map(b => b.light),
+      warnings,
+      missingFiles: [...new Set(missingFiles)],
+      assetFingerprint,
+      ...(elsExtras.length ? { elsExtras } : {}),
+      ...(meta.sirenSettingId ? { sirenSettingId: meta.sirenSettingId } : {}),
+      ...(meta.sequencerBpm ? { sequencerBpm: meta.sequencerBpm } : {}),
+      shadeMatchingVersion: 1,
+      embeddedTextureVersion: 1,
+      patchExportVersion: 1,
+      configurationVersion: 1,
+    },
+  };
 }
 
 /** Assert every decompressed byte outside disjoint, approved color ranges is unchanged. */
@@ -291,7 +468,7 @@ export function assertEmergencyRanges(original: Uint8Array, output: Uint8Array, 
   for (let i = previous; i < original.length; i++) ensure(original[i] === output[i], 'Unapproved native resource byte changed.');
 }
 
-async function exportLights(loaded: Loaded, activeModel: string, edits: EmergencyColorEdit[], acknowledge: boolean, work: string, matchShade = false, changedFilesOnly = false, controls: EmergencyControls = EMPTY_EMERGENCY_CONTROLS) {
+async function exportLights(loaded: Loaded, activeModel: string, edits: EmergencyColorEdit[], acknowledge: boolean, work: string, matchShade = false, changedFilesOnly = false, controls: EmergencyControls = EMPTY_EMERGENCY_CONTROLS, fivemResourceLayout = false) {
   assertEmergencyControlBindings(controls, loaded.inspection.lights, acknowledge);
   const output = new Map(loaded.assets.map(a => [a.name, a.bytes])), changes: unknown[] = [], patches = new Map<string, { r: Resource; before: Uint8Array; ranges: Array<[number, number]> }>();
   const expectedPayloads = new Map<string, string>();
@@ -358,9 +535,24 @@ async function exportLights(loaded: Loaded, activeModel: string, edits: Emergenc
     bytes.set(p.r.asset.bytes.subarray(0, 16)); bytes.set(compressed, 16); output.set(name, bytes);
     rangeReport.push({ file: name, approvedColorRanges: p.ranges.length, bytesOutsideRanges: 'identical', originalResourceHash: hash(p.before), outputResourceHash: hash(p.r.bytes) });
   }
-  const reopenDir = path.join(work, 'reopen'); await import('node:fs/promises').then(fs => fs.mkdir(reopenDir));
   const hasControls = controls.edits.length > 0 || controls.bpm !== undefined;
-  const reopened = await inspectNative([...output].map(([name, bytes]) => ({ name, bytes })), reopenDir, hasControls);
+  let reopened: NativeReport;
+  if (patches.size > 0) {
+    const reopenDir = path.join(work, 'reopen'); await import('node:fs/promises').then(fs => fs.mkdir(reopenDir));
+    reopened = await inspectNative([...output].map(([name, bytes]) => ({ name, bytes })), reopenDir, hasControls);
+  } else {
+    // No YFT or YTD bytes were modified; verify every binary stays byte-identical and independently inspect patched META.
+    for (const asset of loaded.assets) {
+      if (!/\.meta$/i.test(asset.name)) {
+        ensure(output.get(asset.name) === asset.bytes, `Unexpected binary modification: ${asset.name}`);
+      }
+    }
+    const metaAssets = [...output].filter(([name]) => /\.meta$/i.test(name)).map(([name, bytes]) => ({ name, bytes }));
+    reopened = {
+      ...loaded.report,
+      metaSettings: hasControls ? metaAssets.map(inspectMetaSettingsBuiltin) : [],
+    };
+  }
   for (const before of loaded.report.models) {
     const after = reopened.models.find(m => m.file === before.file)!;
     ensure(after.skeletonFingerprint === before.skeletonFingerprint && JSON.stringify(before.vertexBuffers) === JSON.stringify(after.vertexBuffers)
@@ -392,18 +584,126 @@ async function exportLights(loaded: Loaded, activeModel: string, edits: Emergenc
     const actual = setting?.lights[(light.sirenIndex || 1) - 1], expected = light.playback;
     const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b)) * 1e-6;
     ensure(actual && expected && setting && actual.color === light.color && actual.sequencer === expected.sequencer && actual.multiples === expected.multiples
-      && actual.flash === expected.flash && near(actual.intensity, expected.intensity!) && setting.bpm === expected.bpm && near(setting.timeMultiplier, expected.timeMultiplier!), 'Independent CodeWalker META control verification failed.');
+      && actual.flash === expected.flash && near(actual.intensity, expected.intensity!) && setting.bpm === expected.bpm && near(setting.timeMultiplier, expected.timeMultiplier!), 'Independent META control verification failed.');
   }
+  const readerName = reopened.reader || loaded.report.reader || 'Skytool Built-in RSC7 Inspector';
   const validation = { version: 1, changes, nativeRanges: rangeReport, dictionaries: inventory,
     assets: [...output].map(([name, bytes]) => ({ name, originalSha256: hash(loaded.assets.find(a => a.name === name)!.bytes), outputSha256: hash(bytes) })),
-    checks: { fullResourceAllowlist: 'passed', independentNativeReader: 'CodeWalker.Core', metadataColorReplay: 'passed', metadataControls: hasControls ? 'CodeWalker.Core independent reader passed' : 'not_changed', OpenIV_GUI: 'not_run', CodeWalker_GUI: 'not_run', FiveM_runtime: 'not_run' },
+    checks: { fullResourceAllowlist: 'passed', independentNativeReader: readerName, metadataColorReplay: 'passed', metadataControls: hasControls ? `${readerName} independent reader passed` : 'not_changed', OpenIV_GUI: 'not_run', CodeWalker_GUI: 'not_run', FiveM_runtime: 'not_run' },
     controls, colorMode: matchShade ? 'match_shade_and_brightness' : 'preserve_source_shading',
     warnings: loaded.inspection.warnings, missingFiles: loaded.inspection.missingFiles };
+  if (fivemResourceLayout) {
+    const boneNames = [...new Set(loaded.report.models.flatMap(m => m.nativeLayout.flatMap(c => c.boneNames)))];
+    const detectedSirenSlots = [
+      ...new Set([
+        ...loaded.inspection.lights.map(l => l.sirenIndex).filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 20),
+        ...boneNames.map(b => /^siren(\d+)$/i.exec(b)).filter((m): m is RegExpExecArray => Boolean(m)).map(m => Number(m[1])).filter(n => n >= 1 && n <= 20),
+      ]),
+    ].sort((a, b) => a - b);
+    ensureCompleteFiveMMetaFiles(output, {
+      modelName: activeModel,
+      boneNames,
+      bounds: loaded.vehicleBoundsMeters,
+      hasEmergencyLights: true,
+      sirenSettingId: loaded.inspection.sirenSettingId,
+      detectedSirenSlots,
+    });
+    if (changedFilesOnly) {
+      const changedNames = new Set(selectEmergencyPatchAssets(validation.assets).includedAssets);
+      const compact = new Map<string, Uint8Array>();
+      for (const [name, bytes] of output) {
+        if (/\.meta$/i.test(name) || changedNames.has(name)) {
+          compact.set(name, bytes);
+        }
+      }
+      const resourceName = vehicleAssetKey(activeModel).replace(/[^a-z0-9_-]/gi, '_') || 'vehicle';
+      return {
+        bytes: zipSync(Object.fromEntries(compact), { level: 1 }),
+        filename: `${resourceName}_fivem_patch.zip`,
+      };
+    }
+    const packaged = packageFiveMResourceEntries(activeModel, output);
+    return {
+      bytes: zipSync(packaged.entries, { level: 1 }),
+      filename: `${packaged.resourceName}_fivem.zip`,
+    };
+  }
   const delivery = changedFilesOnly ? selectEmergencyPatchAssets(validation.assets) : { mode: 'complete_supplied_assets', includedAssets: loaded.assets.map(a => a.name), preservedAssets: [] };
   const archive = changedFilesOnly ? new Map([...output].filter(([name]) => delivery.includedAssets.includes(name))) : output;
   archive.set('emergency-lights-report.json', strToU8(JSON.stringify({ ...validation, delivery }, null, 2)));
   if (changedFilesOnly) archive.set('APPLY_LIGHT_UPDATE.txt', strToU8(EMERGENCY_PATCH_INSTRUCTIONS));
-  return { bytes: zipSync(Object.fromEntries(archive), { level: 1 }) };
+  return { bytes: zipSync(Object.fromEntries(archive), { level: 1 }), filename: 'emergency_lights_vehicle.zip' };
+}
+
+interface MetaOnlyContext {
+  boneNames?: string[];
+  bounds?: VehicleBoundsMeters | null;
+  sirenSettingId?: number | null;
+  detectedSirenSlots?: number[];
+}
+
+function exportLightsMetaOnly(
+  metaAssets: Asset[],
+  activeModel: string,
+  edits: EmergencyColorEdit[],
+  acknowledge: boolean,
+  controls: EmergencyControls,
+  fivemResourceLayout: boolean,
+  context: MetaOnlyContext = {}
+) {
+  const metadata = metaAssets.map(decodeMeta);
+  const inspected = inspectEmergencyMeta(activeModel, metadata);
+  for (const edit of edits) {
+    const light = inspected.lights.find(l => l.id === edit.id);
+    ensure(light && light.kind === 'siren' && light.editable, light?.reason || 'META-only export supports siren META edits only.');
+    ensure(!light.shared || acknowledge, 'Acknowledge all shared light users before editing.');
+  }
+  assertEmergencyControlBindings(controls, inspected.lights, acknowledge);
+  const output = new Map(metaAssets.map(a => [a.name, a.bytes]));
+  const hasControls = controls.edits.length > 0 || controls.bpm !== undefined;
+  if (edits.length || hasControls) {
+    const patched = patchEmergencyMeta(activeModel, metadata, edits, acknowledge, controls);
+    for (const [name, text] of patched) output.set(name, strToU8(text));
+    const reopenedDocs = [...output].filter(([name]) => /\.meta$/i.test(name)).map(([name, bytes]) => decodeMeta({ name, bytes }));
+    const metaReopened = inspectEmergencyMeta(activeModel, reopenedDocs);
+    for (const edit of edits) {
+      ensure(metaReopened.lights.find(l => l.id === edit.id)?.color === edit.color.toUpperCase(), 'META color failed reopening.');
+    }
+    if (hasControls) {
+      const metaSettings = [...output].filter(([name]) => /\.meta$/i.test(name)).map(([name, bytes]) => inspectMetaSettingsBuiltin({ name, bytes }));
+      for (const light of metaReopened.lights.filter(light => controls.bpm !== undefined || controls.edits.some(edit => edit.id === light.id))) {
+        const identity = light.id.split(':'), settingId = Number(identity[identity.length - 2]);
+        const setting = metaSettings.find(meta => meta.file === light.file)?.settings.find(setting => setting.id === settingId);
+        const actual = setting?.lights[(light.sirenIndex || 1) - 1], expected = light.playback;
+        const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1, Math.abs(b)) * 1e-6;
+        ensure(actual && expected && setting && actual.color === light.color && actual.sequencer === expected.sequencer && actual.multiples === expected.multiples
+          && actual.flash === expected.flash && near(actual.intensity, expected.intensity!) && setting.bpm === expected.bpm && near(setting.timeMultiplier, expected.timeMultiplier!),
+          'Independent META control verification failed.');
+      }
+    }
+  }
+  if (fivemResourceLayout) {
+    const boneNames = Array.isArray(context.boneNames) ? context.boneNames.filter((n): n is string => typeof n === 'string' && n.length <= 128).slice(0, 512) : [];
+    const detectedSirenSlots = [
+      ...new Set([
+        ...inspected.lights.map(l => l.sirenIndex).filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 20),
+        ...(Array.isArray(context.detectedSirenSlots) ? context.detectedSirenSlots.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 20) : []),
+      ]),
+    ].sort((a, b) => a - b);
+    ensureCompleteFiveMMetaFiles(output, {
+      modelName: activeModel,
+      boneNames,
+      bounds: context.bounds ?? null,
+      hasEmergencyLights: true,
+      sirenSettingId: inspected.sirenSettingId ?? (typeof context.sirenSettingId === 'number' ? context.sirenSettingId : undefined),
+      detectedSirenSlots,
+    });
+  }
+  const resourceName = vehicleAssetKey(activeModel).replace(/[^a-z0-9_-]/gi, '_') || 'vehicle';
+  return {
+    bytes: zipSync(Object.fromEntries(output), { level: 1 }),
+    filename: `${resourceName}_meta_patch.zip`,
+  };
 }
 
 export async function emergencyLightsRequest(input: Uint8Array) {
@@ -411,34 +711,57 @@ export async function emergencyLightsRequest(input: Uint8Array) {
   let total = 0, count = 0; const names = new Set<string>();
   const files = unzipSync(input, { filter: file => {
     total += file.originalSize; count++;
-    ensure(isSafeAssetName(file.name) && !names.has(file.name.toLowerCase()) && total <= 320 * 1024 * 1024 && count <= 20, 'Invalid, duplicate or oversized emergency asset archive.');
+    ensure(isSafeAssetName(file.name) && !names.has(file.name.toLowerCase()) && total <= 320 * 1024 * 1024 && count <= 40, 'Invalid, duplicate or oversized emergency asset archive.');
     names.add(file.name.toLowerCase()); return true;
   } });
   ensure(files['manifest.json']?.length > 0 && files['manifest.json'].length <= 128 * 1024, 'Missing or oversized emergency manifest.');
   const request = JSON.parse(strFromU8(files['manifest.json']));
+  const isMetaOnly = request.action === 'export' && request.metaOnly === true;
   ensure(request.version === 1 && ['inspect', 'export'].includes(request.action) && typeof request.activeModel === 'string' && Array.isArray(request.files)
-    && request.files.length > 0 && request.files.length < 20 && new Set(request.files.map((n: unknown) => typeof n === 'string' ? n.toLowerCase() : null)).size === request.files.length, 'Invalid emergency light request.');
+    && (isMetaOnly ? request.files.length >= 0 : request.files.length > 0) && request.files.length < 40 && new Set(request.files.map((n: unknown) => typeof n === 'string' ? n.toLowerCase() : null)).size === request.files.length, 'Invalid emergency light request.');
   ensure(request.files.every((n: unknown) => typeof n === 'string' && isSafeAssetName(n) && /\.(yft|ytd|meta)$/i.test(n) && files[n]?.length), 'Supply original YFT/YTD/META assets.');
   ensure(request.matchShade === undefined || typeof request.matchShade === 'boolean', 'Invalid light shade matching mode.');
   ensure(request.changedFilesOnly === undefined || typeof request.changedFilesOnly === 'boolean', 'Invalid light update delivery mode.');
+  ensure(request.fivemResourceLayout === undefined || typeof request.fivemResourceLayout === 'boolean', 'Invalid FiveM resource packaging mode.');
+  ensure(request.metaOnly === undefined || typeof request.metaOnly === 'boolean', 'Invalid META-only export flag.');
   const controls = request.controls === undefined ? EMPTY_EMERGENCY_CONTROLS : request.controls;
   validateEmergencyControls(controls);
   if (request.action === 'export') validateLightEdits(request.edits);
   ensure(Object.keys(files).length === request.files.length + 1 && !request.files.some((n: string) => /^(job|inspection|manifest)\.json$/i.test(n)), 'Unexpected emergency archive entries.');
   const assets: Asset[] = request.files.map((name: string) => ({ name, bytes: files[name] }));
+  if (isMetaOnly) {
+    ensure(isSafeAssetName(request.activeModel) && /\.yft$/i.test(request.activeModel), 'Supply a valid active YFT model name.');
+    ensure(assets.every(a => /\.meta$/i.test(a.name)) && assets.length <= 16, 'META-only export accepts META files only.');
+    const capability = await emergencyLightsCapabilities(); ensure(capability.available, capability.reason!);
+    if (controls.edits.length || controls.bpm !== undefined) ensure(capability.configurationAvailable, 'Update the native siren control reader: run START-WINDOWS.cmd again.');
+    return exportLightsMetaOnly(
+      assets,
+      request.activeModel,
+      request.edits,
+      request.acknowledgeShared === true,
+      controls,
+      request.fivemResourceLayout === true,
+      (request.metaContext && typeof request.metaContext === 'object') ? request.metaContext as MetaOnlyContext : {}
+    );
+  }
   const models = assets.filter(a => /\.yft$/i.test(a.name));
   ensure(models.length > 0 && models.length <= 2 && models.some(a => a.name === request.activeModel)
     && models.every(a => vehicleAssetKey(a.name) === vehicleAssetKey(request.activeModel)), 'Supply one unambiguous original YFT base/hi pair and its active model.');
-  ensure(assets.filter(a => /\.meta$/i.test(a.name)).length <= 8 && assets.filter(a => /\.ytd$/i.test(a.name)).length <= 8, 'Too many original dictionaries or META files.');
+  ensure(assets.filter(a => /\.meta$/i.test(a.name)).length <= 16 && assets.filter(a => /\.ytd$/i.test(a.name)).length <= 16, 'Too many original dictionaries or META files.');
   const capability = await emergencyLightsCapabilities(); ensure(capability.available, capability.reason!);
   if (controls.edits.length || controls.bpm !== undefined) ensure(capability.configurationAvailable, 'Update the native siren control reader: run START-WINDOWS.cmd again.');
   const work = await mkdtemp(path.join(tmpdir(), 'fivem-emergency-'));
   try {
     const loaded = await load(assets, request.activeModel, work);
     if (request.action === 'inspect') return { inspection: loaded.inspection };
-    ensure(request.edits.length > 0 || controls.edits.length > 0 || controls.bpm !== undefined, 'Select at least one supported light color or configuration edit.');
-    ensure(request.assetFingerprint === loaded.inspection.assetFingerprint, 'Original assets changed; rescan the vehicle before exporting.');
+    const hasLightDraft = request.edits.length > 0 || controls.edits.length > 0 || controls.bpm !== undefined;
+    if (request.changedFilesOnly === true && request.fivemResourceLayout !== true) {
+      ensure(hasLightDraft, 'Select at least one supported light color or configuration edit.');
+    }
+    if (hasLightDraft || request.assetFingerprint !== undefined) {
+      ensure(request.assetFingerprint === loaded.inspection.assetFingerprint, 'Original assets changed; rescan the vehicle before exporting.');
+    }
     ensure(models.some(a => !/_hi\.yft$/i.test(a.name)), 'Supply the original base YFT before exporting; a missing companion cannot be synthesized.');
-    return await exportLights(loaded, request.activeModel, request.edits, request.acknowledgeShared === true, work, request.matchShade === true, request.changedFilesOnly === true, controls);
+    return await exportLights(loaded, request.activeModel, request.edits, request.acknowledgeShared === true, work, request.matchShade === true, request.changedFilesOnly === true, controls, request.fivemResourceLayout === true);
   } finally { await rm(work, { recursive: true, force: true }); }
 }

@@ -1,5 +1,5 @@
 import { zip, unzipSync, strFromU8, strToU8 } from 'fflate';
-import { studioFetch } from './studioCredits';
+import { postZipWithChunking, readHttpErrorMessage } from './chunkedUploadClient';
 import type { AdvancedUvInspection, NativeUvEdit } from './advancedUv';
 import type { OriginalVehicleAsset } from './readyToPaint';
 
@@ -12,8 +12,8 @@ export async function requestAdvancedUv(assets: OriginalVehicleAsset[], action: 
     signal.addEventListener('abort', () => { stop(); reject(new DOMException('Cancelled', 'AbortError')); }, { once: true });
   });
   signal.throwIfAborted();
-  const response = await studioFetch('/api/advanced-uv', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: packed as Uint8Array<ArrayBuffer>, signal }, action === 'inspect' ? 'uv.inspect' : 'uv.apply');
-  if (!response.ok) { const result = await response.json().catch(() => null); throw new Error(result?.error || 'Native UV operation failed; no model was changed.'); }
+  const response = await postZipWithChunking('/api/advanced-uv', packed, signal, action === 'inspect' ? 'uv.inspect' : 'uv.apply', { cancelLabel: 'Cancelled' });
+  if (!response.ok) { throw new Error(await readHttpErrorMessage(response, 'Native UV operation failed; no model was changed.')); }
   if (action === 'inspect') return { inspection: await response.json() as AdvancedUvInspection };
   const output = unzipSync(new Uint8Array(await response.arrayBuffer()));
   signal.throwIfAborted();
