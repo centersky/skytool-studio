@@ -19,13 +19,15 @@ export async function creditStatus(refresh = false): Promise<CreditStatus> {
   return status;
 }
 /** Quotes/reservations are enforced again by the server; this only presents consent. */
-export async function studioFetch(url: string, init: RequestInit, feature: StudioFeature): Promise<Response> {
+export async function studioFetch(url: string, init: RequestInit, feature: StudioFeature | null, hashBytes?: Uint8Array): Promise<Response> {
+  if (feature === null) return fetch(url, init);
   const current = await creditStatus();
   if (!current.enabled) return fetch(url, init);
   if (!current.user) throw new StudioCreditError('Sign in through Studio Credits before running this operation.');
   init.signal?.throwIfAborted();
   let bytes: Uint8Array<ArrayBuffer>;
-  if (typeof init.body === 'string') bytes = new TextEncoder().encode(init.body);
+  if (hashBytes instanceof Uint8Array) bytes = new Uint8Array(hashBytes);
+  else if (typeof init.body === 'string') bytes = new TextEncoder().encode(init.body);
   else if (init.body instanceof Uint8Array) bytes = new Uint8Array(init.body);
   else throw new StudioCreditError('This operation does not provide verifiable request bytes.');
   const inputHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');

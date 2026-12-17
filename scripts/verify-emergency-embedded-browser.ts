@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect as baseExpect } from '@playwright/test';
-import { unzipSync, strFromU8 } from 'fflate';
+import { strFromU8 } from 'fflate';
+import { applyAndDownloadLightChanges } from './verify-applied-light-export';
+import { assertNativeExportMark } from './assert-native-export-mark';
 import { decodeEmergencyTexture, mergeEmergencyTextureEdits, type EmergencyLight } from '../src/utils/emergencyLights.ts';
 
 const root = path.resolve(process.argv[2]), destination = path.resolve(process.env.VERIFY_OUTPUT_DIR || '.local/emergency-embedded-browser');
@@ -66,7 +68,7 @@ try {
   await editor.getByRole('button', { name: 'Select red lights + appearance', exact: true }).click();
   await editor.getByRole('checkbox', { name: 'I understand this changes every listed shared user.' }).check();
   await editor.getByRole('button', { name: 'Blue', exact: true }).click();
-  await editor.getByRole('button', { name: 'Apply to selected', exact: true }).click();
+  await editor.getByRole('button', { name: 'Preview color on selected lights', exact: true }).click();
   await expect.poll(async () => (await snapshot()).surfaces[0]?.hash).not.toBe(before.surfaces[0].hash);
   const changed = await snapshot();
   for (const surface of changed.surfaces) {
@@ -75,19 +77,23 @@ try {
     assert.equal(surface.hash, hash(decodeEmergencyTexture(merged.bytes, p.format, p.width, p.height)));
   }
   console.log('Live surfaces use exactly the native writer color operation.');
-  const downloaded = page.waitForEvent('download', { timeout: 300000 });
-  await editor.getByRole('button', { name: 'Export light changes', exact: true }).click();
-  const download = await downloaded, zipPath = path.join(destination, 'browser-export.zip'); await download.saveAs(zipPath);
-  const output = unzipSync(new Uint8Array(await readFile(zipPath))), report = JSON.parse(strFromU8(output['emergency-lights-report.json']));
-  for (const upload of uploads) if (/\.yft$/i.test(upload.name)) assert.notEqual(hash(output[upload.name]), hash(upload.buffer));
+  const zipPath = path.join(destination, 'browser-export.zip');
+  const { assets: output, validatedPatch } = await applyAndDownloadLightChanges(page, editor, zipPath);
+  const report = JSON.parse(strFromU8(validatedPatch['emergency-lights-report.json']));
+  for (const upload of uploads) if (/\.yft$/i.test(upload.name)) {
+    assert.notEqual(hash(validatedPatch[upload.name]), hash(upload.buffer));
+    await assertNativeExportMark(validatedPatch[upload.name], output[upload.name]);
+  }
   assert.equal(report.delivery.mode, 'light_update_patch');
   for (const upload of uploads) if (!/\.yft$/i.test(upload.name)) {
-    assert.equal(output[upload.name], undefined, 'Unchanged resource dependency leaked into the light patch');
+    assert.equal(validatedPatch[upload.name], undefined, 'Unchanged resource dependency leaked into the light patch');
+    assert.equal(hash(output[upload.name]), hash(upload.buffer), 'A preserved asset changed in the full vehicle download');
     assert.ok(report.delivery.preservedAssets.includes(upload.name));
   }
   assert.equal(report.changes.filter((c: any) => /\.yft$/i.test(c.file || '') && c.type === 'texture_rgb').length, 6);
   await page.screenshot({ path: path.join(destination, 'matched-blue.png') });
-  await editor.getByRole('button', { name: 'Reset colors', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo vehicle change' }).click();
+  await expect(page.getByTestId('studio-status')).toContainText('Undid light changes.');
   await expect.poll(async () => (await snapshot()).surfaces[0]?.hash).toBe(before.surfaces[0].hash);
   assert.deepEqual(errors, []);
   await writeFile(path.join(destination, 'report.json'), JSON.stringify({ completed: true, actualAuthoredMeta: true, before, changed, exportedBothModels: true, browserErrors: errors, FiveM_runtime: 'not_run' }, null, 2));

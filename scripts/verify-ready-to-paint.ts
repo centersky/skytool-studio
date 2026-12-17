@@ -8,6 +8,7 @@ import { parseUploadedVehicleBuffer } from '../src/utils/yftMeshParser.ts';
 import { parseRsc7BinaryArchive } from '../src/utils/rsc7BinaryParser.ts';
 import { fingerprintVehicleGeometry, type ReadyToPaintRequest } from '../src/utils/readyToPaint.ts';
 import { resolveTextureUvChannel } from '../src/utils/vehicleTextureMapping.ts';
+import { assertNativeExportMark } from './assert-native-export-mark.ts';
 
 const [modelPath, dictionaryPath, companionPath] = process.argv.slice(2);
 if (!modelPath || !dictionaryPath) throw new Error('Usage: tsx scripts/verify-ready-to-paint.ts vehicle.yft vehicle.ytd [vehicle_hi.yft]');
@@ -39,8 +40,8 @@ if (process.env.VERIFY_CREATE_YTD === '1') { request.dictionaries = []; request.
 files['manifest.json'] = strToU8(JSON.stringify(request));
 const result = await exportReadyToPaint(zipSync(files, { level: 1 }));
 const exported = unzipSync(result.bytes), report = JSON.parse(strFromU8(exported['validation-report.json']));
-assert.deepEqual(exported[path.basename(modelPath)], new Uint8Array(source), 'Original YFT changed');
-if (companionPath) assert.deepEqual(exported[path.basename(companionPath)], new Uint8Array(files[path.basename(companionPath)]));
+await assertNativeExportMark(source, exported[path.basename(modelPath)]);
+if (companionPath) await assertNativeExportMark(files[path.basename(companionPath)], exported[path.basename(companionPath)]);
 assert.equal(report.independentReader.status, 'passed');
 assert.equal(report.verification.openIV, 'not_run'); assert.equal(report.verification.fiveMRuntime, 'not_run');
 for (const dictionary of report.dictionaries) {
@@ -81,4 +82,4 @@ files['manifest.json'] = strToU8(JSON.stringify({ ...request, mode: 'modify' }))
 await assert.rejects(exportReadyToPaint(zipSync(files, { level: 1 })), /Mode B is unavailable/);
 console.log(JSON.stringify({ completed: true, file: path.join(destination, result.filename), textures: textures.map((texture) => texture.name),
   unsupportedTargets,
-  nativeModelBytes: 'identical', nativeYtdPixels: 'paint_coordinates_and_compression_error_verified', independentReader: report.independentReader, modeB: 'rejected', models: report.models }, null, 2));
+  nativeModelBytes: 'verified_outside_export_mark_pointers', nativeYtdPixels: 'paint_coordinates_and_compression_error_verified', independentReader: report.independentReader, modeB: 'rejected', models: report.models }, null, 2));

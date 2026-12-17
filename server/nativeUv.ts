@@ -7,7 +7,7 @@ import { DataUtils } from 'three';
 import { runNativeAssetTool } from './nativeAssetTool.ts';
 import { computeRsc7SegmentSize, inflateRsc7Stream, parseRsc7BinaryArchive, rageJoaat } from '../src/utils/rsc7BinaryParser.ts';
 import { shaderTextureUvChannel } from '../src/utils/vehicleTextureMapping.ts';
-import { isSafeAssetName } from '../src/utils/readyToPaint.ts';
+import { isSafeAssetName, isSafeTextureName } from '../src/utils/readyToPaint.ts';
 import { parseUploadedVehicleBuffer } from '../src/utils/yftMeshParser.ts';
 import { ADVANCED_UV_LIMITATIONS, validateNativeUvEdit, type NativeUvEdit, type AdvancedUvInspection } from '../src/utils/advancedUv.ts';
 
@@ -24,9 +24,21 @@ export interface NativeDescriptor {
 interface NativeModel {
   sha256: string; skeletonFingerprint: string; drawables: number; geometries: number; skeletons: number;
   nativeLayout: NativeDescriptor[];
-  vertexBuffers: Array<{ address: number; count: number; stride: number; channels: Array<{ channel: number; sha256: string }> }>;
+  textureReferences: Array<{ shaderHash: number; samplerHash: number; texture: string; embedded: boolean }>;
+  vertexBuffers: Array<{ address: number; count: number; stride: number; sha256: string; channels: Array<{ channel: number; sha256: string }> }>;
 }
 export interface NativeUvAsset { name: string; bytes: Uint8Array }
+type GlassAxis = [number, number, number];
+type GlassRegion = NativeUvEdit['region'];
+export interface NativeGlassProjection {
+  partId: string;
+  textureName: string;
+  region: GlassRegion;
+  basis: {
+    right: GlassAxis; up: GlassAxis;
+    minRight: number; maxRight: number; minUp: number; maxUp: number;
+  };
+}
 interface LoadedModel { asset: NativeUvAsset; resource: Uint8Array; systemSize: number; view: DataView; independent: NativeModel; shaderNames: Map<number, string> }
 const samplers = new Map(['DiffuseSampler', 'DiffuseSampler2', 'DiffuseSampler3', 'TextureSampler', 'diffuseTex'].map(name => [rageJoaat(name), name]));
 
@@ -308,4 +320,270 @@ export async function applyNativeUvEdits(assets: NativeUvAsset[], edits: NativeU
     .flatMap(model => model.uvLayoutAnalysis?.paintableTextureTargets || []);
   return { assets: modified, report: { writer: 'bounded RSC7 UV/material patch v1', models: reports, paintTargets, independentReader: 'CodeWalker.Core', independentReopen: 'passed',
     limitations: ADVANCED_UV_LIMITATIONS, externalVerification: { openIV: 'not_run', codeWalkerGui: 'not_run', fiveMRuntime: 'not_run' } } };
+}
+
+const glassShaders = new Set([rageJoaat('vehicle_vehglass.sps'), rageJoaat('vehicle_vehglass')]);
+const diffuseSampler = rageJoaat('DiffuseSampler');
+const normalSamplers = new Set(['BumpSampler', 'BumpSampler2', 'NormalSampler'].map(rageJoaat));
+const insideAtlas = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1;
+const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+type GlassTriangle = [[number, number], [number, number], [number, number]];
+
+function isExternalGlassDiffuse(ref: NativeModel['textureReferences'][number]): boolean {
+  return glassShaders.has(ref.shaderHash) && ref.samplerHash === diffuseSampler && !ref.embedded;
+}
+
+function glassAssignment(component: NativeDescriptor, textureName: string) {
+  const assignment = component.assignments.find(item => item.index === component.shaderIndex);
+  if (!assignment || !glassShaders.has(assignment.shaderHash)) return undefined;
+  const textures = assignment.textures.filter(item => item.samplerHash === diffuseSampler);
+  return textures.length === 1 && textures[0].texture.toLowerCase() === textureName && !textures[0].embeddedAddress
+    ? assignment : undefined;
+}
+
+/** Covers even collapsed source triangles, which still sample their UV point or line. */
+function occupiesGlassRegion(triangle: GlassTriangle, region: GlassRegion): boolean {
+  const [a, b, c] = triangle;
+  const x = [a[0], b[0], c[0]], y = [a[1], b[1], c[1]];
+  if (Math.max(...x) < region.u || Math.min(...x) > region.u + region.width ||
+      Math.max(...y) < region.v || Math.min(...y) > region.v + region.height) return false;
+  const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
+  return area < 1e-12 || triangleIntersectsRegion(triangle, region);
+}
+
+function glassTextureTriangles(models: LoadedModel[], textureName: string): GlassTriangle[] {
+  const triangles: GlassTriangle[] = [];
+  for (const model of models) {
+    const refs = model.independent.textureReferences.filter(ref => ref.texture.toLowerCase() === textureName);
+    ensure(refs.every(isExternalGlassDiffuse), `Glass target ${textureName} is embedded or is shared by a protected shader/sampler.`);
+    for (const component of model.independent.nativeLayout) {
+      if (!glassAssignment(component, textureName)) continue;
+      const source = indices(model, component);
+      const coordinates = new Map<number, [number, number]>();
+      for (const vertex of new Set(source)) {
+        const point = uv(model, component, vertex, 0);
+        ensure(point.every(insideAtlas), `Glass texture ${textureName} has tiled or invalid authored UVs.`);
+        coordinates.set(vertex, point);
+      }
+      for (let i = 0; i < source.length; i += 3) {
+        ensure(i + 2 < source.length, 'Native glass index count must contain complete triangles.');
+        triangles.push([coordinates.get(source[i])!, coordinates.get(source[i + 1])!, coordinates.get(source[i + 2])!]);
+      }
+    }
+  }
+  ensure(triangles.length > 0, `No independently verified external glass surface uses ${textureName}.`);
+  return triangles;
+}
+
+function glassRegionClear(occupied: GlassTriangle[], region: GlassRegion): boolean {
+  const gutter = 1 / 512;
+  const guarded = { u: region.u - gutter, v: region.v - gutter, width: region.width + 2 * gutter, height: region.height + 2 * gutter };
+  return !occupied.some(triangle => occupiesGlassRegion(triangle, guarded));
+}
+
+function regionCorners(region: GlassRegion): GlassTriangle[] {
+  const a: [number, number] = [region.u, region.v];
+  const b: [number, number] = [region.u + region.width, region.v];
+  const c: [number, number] = [region.u + region.width, region.v + region.height];
+  const d: [number, number] = [region.u, region.v + region.height];
+  return [[a, b, c], [a, c, d]];
+}
+
+/** Reserve independent tiles in the unmodified atlas, including its untouched and degenerate UVs. */
+export async function inspectNativeGlassAtlas(
+  assets: NativeUvAsset[],
+  requests: Array<{ textureName: string; count: number }>,
+): Promise<Record<string, GlassRegion[]>> {
+  ensure(requests.length > 0 && requests.length <= 8 && requests.every(request =>
+    isSafeTextureName(request.textureName) && Number.isInteger(request.count) && request.count >= 1 && request.count <= 16),
+  'Invalid glass atlas tile request.');
+  const models = await load(assets);
+  const result: Record<string, GlassRegion[]> = Object.create(null);
+  for (const request of requests) {
+    const textureName = request.textureName.toLowerCase();
+    ensure(!result[textureName], 'A glass atlas target was requested more than once.');
+    const original = glassTextureTriangles(models, textureName);
+    let best: GlassRegion[] = [];
+    for (const divisions of [2, 3, 4, 6, 8]) {
+      const areas: GlassRegion[] = [];
+      const step = 1 / divisions, inset = .008;
+      for (let row = 0; row < divisions; row++) for (let column = 0; column < divisions; column++) {
+        const region = { u: column * step + inset, v: row * step + inset, width: step - 2 * inset, height: step - 2 * inset };
+        if (glassRegionClear(original, region)) areas.push(region);
+      }
+      if (areas.length > best.length) best = areas;
+      if (best.length >= request.count) break;
+    }
+    result[textureName] = best.slice(0, request.count);
+  }
+  return result;
+}
+
+function glassProjectionUv(plan: NativeGlassProjection, xyz: ArrayLike<number>): [number, number] {
+  const { basis, region } = plan;
+  const u = (dot(xyz, basis.right) - basis.minRight) / (basis.maxRight - basis.minRight);
+  const v = (dot(xyz, basis.up) - basis.minUp) / (basis.maxUp - basis.minUp);
+  ensure([u, v].every(value => Number.isFinite(value) && value >= -1e-6 && value <= 1 + 1e-6),
+    `The selected mesh exceeds the declared projection bounds for ${plan.partId}.`);
+  return [region.u + Math.min(1, Math.max(0, u)) * region.width, region.v + Math.min(1, Math.max(0, v)) * region.height];
+}
+
+function validateGlassProjection(plan: NativeGlassProjection) {
+  ensure(typeof plan.partId === 'string' && plan.partId.length > 0 && plan.partId.length <= 200 &&
+    isSafeTextureName(plan.textureName), 'Invalid native glass placement.');
+  const { basis, region } = plan;
+  ensure(region && [region.u, region.v, region.u + region.width, region.v + region.height].every(insideAtlas) &&
+    region.width >= .02 && region.height >= .02, 'Glass atlas tile must fit inside the texture and have positive size.');
+  ensure(basis && [basis.right, basis.up].every(axis => Array.isArray(axis) && axis.length === 3 && axis.every(Number.isFinite) &&
+    Math.abs(dot(axis, axis) - 1) < 1e-4) && Math.abs(dot(basis.right, basis.up)) < 1e-4 &&
+    [basis.minRight, basis.maxRight, basis.minUp, basis.maxUp].every(Number.isFinite) &&
+    basis.maxRight - basis.minRight > 1e-6 && basis.maxUp - basis.minUp > 1e-6, 'Invalid native glass projection axes.');
+}
+
+/** Move isolated glass faces into verified vacant atlas tiles while preserving the original shader and every other resource byte. */
+export async function projectNativeGlass(
+  asset: NativeUvAsset, plans: NativeGlassProjection[], resources: NativeUvAsset[] = [],
+) {
+  ensure(resources.every(item => item.name.toLowerCase() !== asset.name.toLowerCase() || hash(item.bytes) === hash(asset.bytes)),
+    'Different YFT files were supplied under the same name.');
+  const assets = [asset, ...resources.filter(item => item.name.toLowerCase() !== asset.name.toLowerCase())];
+  ensure(new Set(assets.map(item => item.name.toLowerCase())).size === assets.length, 'Duplicate YFT names in the glass projection.');
+  ensure(plans.length > 0 && plans.length <= 24 && new Set(plans.map(plan => plan.partId)).size === plans.length,
+    'Supply 1–24 distinct verified glass panels.');
+  plans.forEach(validateGlassProjection);
+  const models = await load(assets), model = models[0];
+  const parsed = await parseUploadedVehicleBuffer(asset.name, ab(asset.bytes));
+  const occupiedByTexture = new Map<string, GlassTriangle[]>();
+  const modifiedVertices = new Map<string, Set<number>>();
+  const ranges: Array<[number, number]> = [];
+  const original = model.resource.slice();
+  const panels = [];
+  for (const plan of plans) {
+    const textureName = plan.textureName.toLowerCase();
+    const occupied = occupiedByTexture.get(textureName) ?? glassTextureTriangles(models, textureName);
+    ensure(glassRegionClear(occupied, plan.region), `Glass atlas tile overlaps an authored or reserved UV on ${plan.textureName}.`);
+    occupied.push(...regionCorners(plan.region));
+    occupiedByTexture.set(textureName, occupied);
+    const exact = parsed.parts.filter(part => part.id === plan.partId);
+    const part = exact[0];
+    ensure(exact.length === 1 && part.shader === 'vehicle_vehglass.sps' && part.hasAuthoredUvs &&
+      part.textureUvChannel === 0 && part.diffuseTextureName?.toLowerCase() === textureName &&
+      part.nativeUvSources?.length, `No supported native glass part matches ${plan.partId}.`);
+    let vertexCount = 0;
+    for (const source of part.nativeUvSources) {
+      const component = model.independent.nativeLayout.find(item => item.id === source.componentId);
+      ensure(component && component.dataAddresses.length > 0, 'The glass component is missing from the independent native inventory.');
+      const assignment = glassAssignment(component, textureName);
+      ensure(assignment && !assignment.textures.some(item => normalSamplers.has(item.samplerHash) && item.texture && item.texture.toLowerCase() !== 'none'),
+        'The glass shader has an incompatible texture assignment or normal map.');
+      const length = component.vertices * component.stride;
+      ensure(!model.independent.nativeLayout.some(other => other.id !== component.id && other.dataAddresses.some(a =>
+        component.dataAddresses.some(b => a < b + length && b < a + other.vertices * other.stride))),
+      'Glass vertex buffer is shared with another native component.');
+      const attribute = uvAttribute(component, 0);
+      const size = attribute.type === 1 ? 2 : 4;
+      const nativeIndices = indices(model, component);
+      const faces = new Set(source.triangleIndices);
+      ensure(faces.size > 0 && faces.size === source.triangleIndices.length && source.vertexIndices.length === faces.size * 3 &&
+        source.vertexOffset * 3 + source.vertexIndices.length * 3 <= part.positions.length,
+      'Glass mesh has incomplete native face or vertex provenance.');
+      const vertices = new Map<number, [number, number]>();
+      const alreadyEdited = modifiedVertices.get(component.id) ?? new Set<number>();
+      for (const [i, face] of source.triangleIndices.entries()) {
+        const fromMesh = Array.from(source.vertexIndices.subarray(i * 3, i * 3 + 3));
+        const fromNative = nativeIndices.slice(face * 3, face * 3 + 3).sort((a, b) => a - b);
+        ensure(fromNative.length === 3 && [...fromMesh].sort((a, b) => a - b).every((vertex, corner) => vertex === fromNative[corner]),
+          'Imported glass face disagrees with the original native index buffer.');
+        for (const [corner, vertex] of fromMesh.entries()) {
+          ensure(!alreadyEdited.has(vertex), 'Separate glass placements share native vertices.');
+          const offset = (source.vertexOffset + i * 3 + corner) * 3;
+          const point = glassProjectionUv(plan, part.positions.subarray(offset, offset + 3));
+          const old = vertices.get(vertex);
+          ensure(!old || Math.abs(old[0] - point[0]) + Math.abs(old[1] - point[1]) < 1e-6,
+            'One native glass vertex has incompatible projected positions.');
+          vertices.set(vertex, point);
+        }
+      }
+      for (let i = 0; i < nativeIndices.length; i += 3) {
+        ensure(faces.has(i / 3) || !nativeIndices.slice(i, i + 3).some(vertex => vertices.has(vertex)),
+          'The glass panel shares native vertices with unselected faces.');
+      }
+      const starts = component.dataAddresses.map(pointer => address(model, pointer, length)).sort((a, b) => a - b);
+      ensure(starts.every((start, index) => !index || start >= starts[index - 1] + length),
+        'Glass is backed by overlapping copies of a native vertex buffer.');
+      for (const [vertex, [u, v]] of vertices) for (const start of starts) {
+        const at = start + vertex * component.stride + attribute.offset;
+        if (size === 2) {
+          model.view.setUint16(at, DataUtils.toHalfFloat(u), true);
+          model.view.setUint16(at + size, DataUtils.toHalfFloat(1 - v), true);
+        } else {
+          model.view.setFloat32(at, u, true);
+          model.view.setFloat32(at + size, 1 - v, true);
+        }
+        ranges.push([at, at + size * 2]);
+      }
+      ensure(source.triangleIndices.some(face => {
+        const [a, b, c] = nativeIndices.slice(face * 3, face * 3 + 3).map(vertex => uv(model, component, vertex, 0));
+        return Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) > 1e-12;
+      }), 'The projected glass panel has no usable triangle area.');
+      for (const vertex of vertices.keys()) alreadyEdited.add(vertex);
+      modifiedVertices.set(component.id, alreadyEdited);
+      vertexCount += vertices.size;
+    }
+    panels.push({ partId: part.id, textureName: plan.textureName, uvChannel: 0, vertices: vertexCount, region: plan.region });
+  }
+
+  const sorted = ranges.sort((a, b) => a[0] - b[0]);
+  let cursor = 0, changedBytes = 0;
+  for (const [start, end] of [...sorted, [original.length, original.length]]) {
+    ensure(start >= cursor && Buffer.from(original.subarray(cursor, start)).equals(model.resource.subarray(cursor, start)),
+      'Native glass write touched an unapproved or duplicate resource range.');
+    for (let i = start; i < end; i++) if (original[i] !== model.resource[i]) changedBytes++;
+    cursor = end;
+  }
+  const payload = deflateSync(model.resource, { level: 6 });
+  const bytes = new Uint8Array(16 + payload.length);
+  bytes.set(asset.bytes.subarray(0, 16));
+  bytes.set(payload, 16);
+  const result = { name: asset.name, bytes };
+  const [verified] = await inspect([result]);
+  const before = model.independent;
+  ensure(verified.skeletonFingerprint === before.skeletonFingerprint && verified.drawables === before.drawables &&
+    verified.geometries === before.geometries && verified.skeletons === before.skeletons &&
+    JSON.stringify(verified.nativeLayout) === JSON.stringify(before.nativeLayout) &&
+    JSON.stringify(verified.textureReferences) === JSON.stringify(before.textureReferences),
+  'Independent glass reopening changed native geometry, skeleton or material references.');
+  const modifiedBuffers = new Map<number, NativeDescriptor>();
+  for (const id of modifiedVertices.keys()) {
+    const descriptor = before.nativeLayout.find(component => component.id === id)!;
+    for (const pointer of descriptor.dataAddresses) modifiedBuffers.set(pointer, descriptor);
+  }
+  ensure(verified.vertexBuffers.length === before.vertexBuffers.length, 'Independent glass reopening changed the vertex buffer inventory.');
+  for (const originalBuffer of before.vertexBuffers) {
+    const current = verified.vertexBuffers.find(buffer => buffer.address === originalBuffer.address);
+    ensure(current, 'An original vertex buffer is missing after the glass write.');
+    const descriptor = modifiedBuffers.get(current.address);
+    if (!descriptor) {
+      ensure(current.sha256 === originalBuffer.sha256, 'An unrelated vertex buffer changed during glass projection.');
+      continue;
+    }
+    const attribute = uvAttribute(descriptor, 0), size = attribute.type === 1 ? 2 : 4;
+    const start = address(model, current.address, descriptor.vertices * descriptor.stride);
+    const values = new Float32Array(descriptor.vertices * 2);
+    const read = (offset: number) => size === 2 ? DataUtils.fromHalfFloat(model.view.getUint16(offset, true)) : model.view.getFloat32(offset, true);
+    for (let vertex = 0; vertex < descriptor.vertices; vertex++) {
+      const offset = start + vertex * descriptor.stride + attribute.offset;
+      values[vertex * 2] = read(offset);
+      values[vertex * 2 + 1] = 1 - read(offset + size);
+    }
+    ensure(current.channels.find(channel => channel.channel === 0)?.sha256 === hash(new Uint8Array(values.buffer)) &&
+      JSON.stringify(current.channels.filter(channel => channel.channel !== 0)) ===
+        JSON.stringify(originalBuffer.channels.filter(channel => channel.channel !== 0)),
+    'Independent UV decoding disagrees with the executed glass projection.');
+  }
+  return { asset: result, report: {
+    model: asset.name, sourceSha256: before.sha256, outputSha256: verified.sha256, panels, changedBytes,
+    allOtherResourceBytesPreserved: true, independentReopen: 'CodeWalker.Core passed',
+  } };
 }

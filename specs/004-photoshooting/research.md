@@ -1,4 +1,4 @@
-﻿# Research
+# Research
 - Existing top workspaces only select existing modes/properties. Remove their strip while retaining dedicated UV button, mode selector and properties icons.
 - VisualUvEditor cleanup clears drafts: conceal mounted panels, never unmount them for a photo session.
 - Emergency playback is gated by panel visibility: add a separate photo override/steady mode, retaining original editor state.

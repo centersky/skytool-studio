@@ -30,34 +30,124 @@ export interface SirenDemoPattern {
   centerMask: number;
 }
 
-export const HERO_STAGE_MODES = [
+export interface HeroDetailCrop {
+  id: string;
+  title: string;
+  meta: string;
+  image: string;
+  alt: string;
+  /** CSS object-position X% and Y% and zoom scale framing a genuine region of the capture. */
+  originX: number;
+  originY: number;
+  scale: number;
+  targetModeId: HeroStageModeId;
+}
+
+export type HeroStageModeId = 'photoshoot' | 'uv' | 'materials' | 'lights';
+
+export interface HeroStageMode {
+  id: HeroStageModeId;
+  code: string;
+  label: string;
+  shortTag: string;
+  image: string;
+  caption: string;
+  alt: string;
+  primaryDetail: HeroDetailCrop;
+  secondaryDetail: HeroDetailCrop;
+}
+
+const DETAIL_CROPS: Record<HeroStageModeId, HeroDetailCrop> = {
+  uv: {
+    id: 'detail-uv',
+    title: 'UV Shell Outlines',
+    meta: '4096×4096 · Clean boundaries',
+    image: 'uv.jpg',
+    alt: 'Cropped genuine Skytool UV Template clean shell outline preview',
+    originX: 2,
+    originY: 72,
+    scale: 3.7,
+    targetModeId: 'uv',
+  },
+  materials: {
+    id: 'detail-materials',
+    title: 'Principled BSDF',
+    meta: 'vehicle_paint3.sps · PBR',
+    image: 'materials.jpg',
+    alt: 'Cropped genuine Skytool Principled BSDF material sliders for vehicle_paint3.sps',
+    originX: 99,
+    originY: 94,
+    scale: 4.1,
+    targetModeId: 'materials',
+  },
+  lights: {
+    id: 'detail-lights',
+    title: 'Emergency Lights',
+    meta: '40 siren bindings · Live',
+    image: 'lights.jpg',
+    alt: 'Cropped genuine Skytool Emergency Lights inspector panel with 40 siren bindings',
+    originX: 99,
+    originY: 76,
+    scale: 4.0,
+    targetModeId: 'lights',
+  },
+  photoshoot: {
+    id: 'detail-photoshoot',
+    title: 'Detail Garage',
+    meta: '32° studio lens · 4K PNG',
+    image: 'editor.jpg',
+    alt: 'Cropped genuine Skytool Photoshooting camera and garage lighting panel',
+    originX: 99,
+    originY: 76,
+    scale: 4.0,
+    targetModeId: 'photoshoot',
+  },
+};
+
+export const HERO_STAGE_MODES: readonly HeroStageMode[] = [
   {
     id: 'photoshoot',
+    code: '01',
     label: 'Photoshoot',
+    shortTag: '4K Garage',
     image: 'editor.jpg',
     caption: 'Detail Garage · 32° studio lens with calibrated reflections',
     alt: 'Actual Skytool editor with an imported police vehicle in the Photoshoot garage, Scene Outliner and lighting properties',
+    primaryDetail: DETAIL_CROPS.uv,
+    secondaryDetail: DETAIL_CROPS.materials,
   },
   {
     id: 'uv',
+    code: '02',
     label: 'UV Editor',
+    shortTag: 'Clean Shells',
     image: 'uv.jpg',
-    caption: 'Connected 2D/3D UV canvas · Clean shell outlines intact',
+    caption: 'Connected 2D/3D UV canvas · Original shell outlines intact',
     alt: 'Actual Skytool UV Editor showing clean template shells beside the 3D vehicle',
+    primaryDetail: DETAIL_CROPS.materials,
+    secondaryDetail: DETAIL_CROPS.lights,
   },
   {
     id: 'materials',
+    code: '03',
     label: 'Materials',
+    shortTag: 'RAGE Shaders',
     image: 'materials.jpg',
     caption: 'Principled surface preview · RAGE shader targets and paint finish',
     alt: 'Actual Skytool Materials workspace inspecting RAGE paint3 shader properties',
+    primaryDetail: DETAIL_CROPS.uv,
+    secondaryDetail: DETAIL_CROPS.lights,
   },
   {
     id: 'lights',
+    code: '04',
     label: 'Lights',
+    shortTag: 'Siren Studio',
     image: 'lights.jpg',
     caption: 'Emergency lighting inspector · Native siren bindings and pattern studio',
     alt: 'Actual Skytool Emergency Lights workspace with active siren bindings and scene hierarchy',
+    primaryDetail: DETAIL_CROPS.photoshoot,
+    secondaryDetail: DETAIL_CROPS.materials,
   },
 ] as const;
 
@@ -129,14 +219,13 @@ export const SHOWCASE_FEATURES: ShowcaseFeature[] = [
   {
     id: 'livery',
     name: 'Livery Studio',
-    shortLabel: 'In Progress',
-    tag: 'A smarter canvas. In progress.',
-    text: 'Automated placement has to respect real vehicle panel boundaries. We are holding automatic livery generation until it does.',
-    detail: 'Automatic generation is paused. All manual UV template, imported artwork, and texture preview tools remain fully active.',
+    shortLabel: 'Livery',
+    tag: 'Livery Studio V1',
+    text: 'Generate three livery concepts for your imported vehicle.',
+    detail: 'Preview stripes and lettering on verified UV panels before applying a concept to the texture.',
     image: 'uv.jpg',
-    alt: 'Actual Skytool UV workspace showing manual template tools while automatic livery generation is paused',
-    workspaceCaption: 'Manual UV & Livery tools active · Automated generation paused',
-    paused: true,
+    alt: 'Skytool UV workspace showing original vehicle UV islands',
+    workspaceCaption: 'Original vehicle UV layout',
     hotspots: [
       { id: 'liv-manual', index: 1, label: 'Manual Workflow Ready', detail: 'Import your own PNG or DDS artwork and preview it live on 3D panels.', x: 18, y: 54 },
       { id: 'liv-3d', index: 2, label: 'Pixel-Accurate Projection', detail: 'Verify alignment across fenders, doors, and hood seams in real time.', x: 54, y: 51 },
@@ -194,12 +283,56 @@ export function computeTiltTransform(
   const safeX = Number.isFinite(nx) ? clamp(nx, -1, 1) : 0;
   const safeY = Number.isFinite(ny) ? clamp(ny, -1, 1) : 0;
   const bound = Number.isFinite(maxDeg) && maxDeg > 0 ? maxDeg : 0;
+  const rx = Number((-safeY * bound).toFixed(3));
+  const ry = Number((safeX * bound).toFixed(3));
   return {
-    rotateX: Number((-safeY * bound).toFixed(3)),
-    rotateY: Number((safeX * bound).toFixed(3)),
+    rotateX: Object.is(rx, -0) ? 0 : rx,
+    rotateY: Object.is(ry, -0) ? 0 : ry,
     spotX: Number(((safeX + 1) * 50).toFixed(2)),
     spotY: Number(((safeY + 1) * 50).toFixed(2)),
   };
+}
+
+export interface HeroParallaxLayers {
+  backX: number;
+  backY: number;
+  stageRotateX: number;
+  stageRotateY: number;
+  primaryCardX: number;
+  primaryCardY: number;
+  secondaryCardX: number;
+  secondaryCardY: number;
+  spotX: number;
+  spotY: number;
+}
+
+/** Computes multi-depth GPU parallax offsets from normalized pointer coords [-1, 1]. */
+export function computeHeroParallaxLayers(nx: number, ny: number): HeroParallaxLayers {
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+  const x = Number.isFinite(nx) ? clamp(nx, -1, 1) : 0;
+  const y = Number.isFinite(ny) ? clamp(ny, -1, 1) : 0;
+  const clean = (v: number) => {
+    const r = Number(v.toFixed(2));
+    return Object.is(r, -0) ? 0 : r;
+  };
+  return {
+    backX: clean(-x * 16),
+    backY: clean(-y * 12),
+    stageRotateX: clean(-y * 2.4),
+    stageRotateY: clean(x * 3.1),
+    primaryCardX: clean(x * 18),
+    primaryCardY: clean(y * 13),
+    secondaryCardX: clean(-x * 14),
+    secondaryCardY: clean(y * 10),
+    spotX: clean((x + 1) * 50),
+    spotY: clean((y + 1) * 50),
+  };
+}
+
+/** Computes bounded scroll-driven hero handoff factor in [0, 1] for smooth section connection. */
+export function computeHeroScrollFactor(scrollTop: number, heroHeight: number): number {
+  if (!Number.isFinite(scrollTop) || !Number.isFinite(heroHeight) || heroHeight <= 0) return 0;
+  return Math.max(0, Math.min(1, Number((scrollTop / (heroHeight * 0.85)).toFixed(4))));
 }
 
 /** Computes normalized vertical scroll progress in [0, 1]. */

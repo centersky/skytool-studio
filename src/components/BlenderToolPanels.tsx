@@ -780,7 +780,6 @@ export const BlenderViewportGizmoAndNav: React.FC<BlenderViewportGizmoProps> = (
 };
 
 interface BlenderRightDockProps {
-  workspace?: StudioWorkspaceId;
   allowedProperties?: BlenderPropertiesTabId[];
   contextContent?: React.ReactNode;
   parts: VehiclePartSpec[];
@@ -845,7 +844,6 @@ interface BlenderRightDockProps {
 }
 
 export const BlenderRightOutlinerAndProperties: React.FC<BlenderRightDockProps> = ({
-  workspace = 'model',
   allowedProperties,
   contextContent,
   parts,
@@ -1524,7 +1522,7 @@ export const BlenderRightOutlinerAndProperties: React.FC<BlenderRightDockProps> 
         onChange={(height) => setOutlinerPercent(height / Math.max(1, dockSize.height) * 100)}
         onReset={() => setOutlinerPercent(44)} />
       <div data-testid="properties-panel" className="flex-1 flex min-h-0 bg-[#303030]">
-        <div className="flex flex-1 min-w-0 min-h-0" style={{ display: workspace === 'lights' || workspace === 'photoshoot' ? 'none' : undefined }}>
+        <div className="flex flex-1 min-w-0 min-h-0" style={{ display: allowedProperties?.length === 0 ? 'none' : undefined }}>
         {/* Vertical Tab Bar on Left Edge */}
         <div
           role="tablist"

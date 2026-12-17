@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { encodeRgbaPng, encodeRgbaPngDataUrl } from './pngEncoding.ts';
+import { encodeRgbaPng, encodeRgbaPngDataUrl, readStudioRgbaPng } from './pngEncoding.ts';
 import { inflateSync } from 'node:zlib';
 
 test('worker PNG encoding preserves every RGBA byte and non-square texture dimensions', async () => {
@@ -36,5 +36,8 @@ test('byte PNG output preserves straight RGBA including fractional alpha and hid
   }
   const rows = inflateSync(Buffer.concat(compressed)); assert.equal(rows[0], 0); assert.equal(rows[9], 0);
   assert.deepEqual(Buffer.concat([rows.subarray(1, 9), rows.subarray(10, 18)]), Buffer.from(pixels));
-  assert.equal(encodeRgbaPngDataUrl(new Uint8ClampedArray(pixels), 2, 2), `data:image/png;base64,${Buffer.from(encoded).toString('base64')}`);
+  const dataUrl = encodeRgbaPngDataUrl(new Uint8ClampedArray(pixels), 2, 2);
+  assert.equal(dataUrl, `data:image/png;base64,${Buffer.from(encoded).toString('base64')}`);
+  assert.deepEqual(readStudioRgbaPng(dataUrl, 2, 2), new Uint8ClampedArray(pixels));
+  assert.equal(readStudioRgbaPng(dataUrl, 1, 4), undefined);
 });

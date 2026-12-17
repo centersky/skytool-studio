@@ -5,9 +5,11 @@ import { isStudioWorkspaceAvailable, workspaceDefinition, workspaceFromLegacy, t
 import { creditStatus, studioFetch, StudioCreditError } from './utils/studioCredits';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { EmergencyLightsPanel } from './components/EmergencyLightsPanel';
+import { VehicleExtrasPanel } from './components/VehicleExtrasPanel';
 import { inspectEmergencyLights, exportEmergencyLights, exportFullVehicleResource, convertElsToNonEls, type ElsConversionRequestOptions } from './utils/emergencyLightsClient';
+import { createEmergencyOperationTracker } from './utils/emergencyOperationState';
 import { inspectEmergencyMeta } from './utils/emergencyMeta';
-import { parseElsVcfXml, type ElsVcfParsed } from './utils/elsToNonEls';
+import { parseElsVcfXml, type ElsExtraPickRequest, type ElsExtraPreview, type ElsVcfParsed } from './utils/elsToNonEls';
 import type { EmergencyInspection, EmergencyLight } from './utils/emergencyLights';
 import { isEmergencyEmissiveShader } from './utils/emergencyLights';
 import { emergencyPlaybackLights, type EmergencyPlaybackMode } from './utils/emergencyPlayback';
@@ -21,7 +23,7 @@ import { resetPanelLayout, WorkspacePanel, ViewportFrame } from './components/Re
 import { PhotoStudioPanel } from './components/PhotoStudioPanel';
 import type { OfflinePhotoRequest } from './utils/offlinePhotoClient';
 import { DEFAULT_PHOTO_SETTINGS, photoDimensions, photoFilename, type PhotoCameraRequest, type PhotoCaptureRequest } from './utils/photoStudio';
-import { fingerprintVehicleGeometry, getNativeExportBlockers, importedMaterialId, MODE_B_LIMITATION, vehicleAssetKey, type OriginalVehicleAsset } from './utils/readyToPaint';
+import { fingerprintVehicleGeometry, getNativeExportBlockers, MODE_B_LIMITATION, vehicleAssetKey, type OriginalVehicleAsset } from './utils/readyToPaint';
 import { requestReadyToPaintZip } from './utils/readyToPaintClient';
 import { getSharedSurfaceTargets, isSurfaceColor } from './utils/surfaceTextures';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -86,16 +88,37 @@ import {
   GizmoModeId,
   ShadingModeId,
   Viewport3D,
+  type LiveryViewCaptureRequest,
 } from './components/Viewport3D';
+import { LiveryStudioV1Panel } from './components/LiveryStudioV1Panel';
+import { AlignedPhotoWrap } from './components/AlignedPhotoWrap';
+import { LicensePlatePanel } from './components/LicensePlatePanel';
+import type { PlatePreview, PlateSurface } from './three/licensePlatePreview';
+import type { PlateMount } from './utils/licensePlates';
+import { applyLicensePlates } from './utils/licensePlatesClient';
+import { markNativeModelsForDownload } from './utils/modelExportMarkClient';
+import { importedPartSpec, isSameVehicleAssetSet, mergeAppliedVehiclePatch, nativeTextureEntries, type AppliedVehicleChange, type VehicleAssetSet } from './utils/appliedVehicle';
+import {
+  bakeLiveryStudioConceptToDataUrl,
+  validateLiveryStudioTarget,
+  type LiveryStudioConcept,
+  type VehicleIdentity,
+} from './utils/liveryStudioV1';
+import {
+  encodeLiveryReferencePhotos,
+  generateLiveryConceptsViaApi,
+  identifyVehicleViaApi,
+  loadLiveryEmblem,
+} from './utils/liveryStudioV1Client';
 import { UvMapStudio, type TemplateExportConfig } from './components/UvMapStudio';
+import { bodyUvTemplateView, getUvTemplateTargets } from './utils/bodyUvTemplates';
+import { PROJECTED_BODY_TARGET, serializeProjectedBodyObj } from './utils/bodyUvProjection';
 import { normalizeTextureTarget } from './utils/uvTemplateRenderer';
 import { useLiveryTexture } from './hooks/useLiveryTexture';
-import { resetMaterialUvTransforms } from './utils/textureBinding';
+import { getBoundLiveryImage, resetMaterialUvTransforms } from './utils/textureBinding';
 import { readStaticGltf } from './three/gltfImport';
 import { importArchiveInWorker, importVehicleInWorker } from './utils/vehicleImportClient';
 import {
-  AiLiveryLeftSidebar,
-  AiStudioBottomBar,
   FiveMExportValidatorCard,
   LeftStudioTabId,
 } from './components/AiLiveryCreativeStudio';
@@ -326,6 +349,8 @@ export default function App() {
   const showEmergencyLights = studioWorkspace === 'lights';
   const [emergencyMetaAssets, setEmergencyMetaAssets] = useState<OriginalVehicleAsset[]>([]);
   const [elsVcfAsset, setElsVcfAsset] = useState<{ name: string; parsed: ElsVcfParsed } | null>(null);
+  const [elsExtraPreview, setElsExtraPreview] = useState<ElsExtraPreview[]>([]);
+  const [viewportElsPick, setViewportElsPick] = useState<ElsExtraPickRequest | null>(null);
   const [nonElsShowcase, setNonElsShowcase] = useState<{
     available: boolean;
     title?: string;
@@ -348,9 +373,10 @@ export default function App() {
   const [emergencyError, setEmergencyError] = useState('');
   const [emergencyShared, setEmergencyShared] = useState(false);
   const [emergencyScanRevision, setEmergencyScanRevision] = useState(0);
-  const emergencyOperationRef = useRef<AbortController | null>(null);
+  const emergencyOpTrackerRef = useRef(createEmergencyOperationTracker());
   const emergencyOriginalGeometryRef = useRef('');
   const emergencyVisualBaselineRef = useRef<{ assets: OriginalVehicleAsset[]; value: string } | null>(null);
+  const resumeAppliedLightPlayback = useRef<VehicleAssetSet | null>(null);
   const [showAdvancedUv, setShowAdvancedUv] = useState(false);
   const [uvEditHit, setUvEditHit] = useState<{ partId: string; triangleIndex: number } | null>(null);
   const [uvEditPreview, setUvEditPreview] = useState<UvPreview | null>(null);
@@ -370,6 +396,38 @@ export default function App() {
   }, []);
   const [originalYftBuffer, setOriginalYftBuffer] = useState<ArrayBuffer | null>(null);
   const [originalYtdBuffer, setOriginalYtdBuffer] = useState<ArrayBuffer | null>(null);
+  const [plateToolOpen, setPlateToolOpen] = useState(false);
+  const [platePreview, setPlatePreview] = useState<PlatePreview | null>(null);
+  const [platePreviewError, setPlatePreviewError] = useState('');
+  const [appliedVehicleHistory, setAppliedVehicleHistory] = useState<AppliedVehicleChange[]>([]);
+  const vehicleChangeInFlight = useRef<AbortController | null>(null);
+  const [platePicking, setPlatePicking] = useState(false);
+  const [plateCameraRequest, setPlateCameraRequest] = useState<{ side: 'front' | 'rear' } | null>(null);
+  const platePickRef = useRef<((surface: PlateSurface) => boolean) | null>(null);
+  const selectPlateSurface = useCallback((handler: ((surface: PlateSurface) => boolean) | null) => {
+    platePickRef.current = handler;
+    setPlatePicking(Boolean(handler));
+  }, []);
+  const pickPlateSurface = useCallback((surface: PlateSurface) => {
+    if (platePickRef.current?.(surface)) selectPlateSurface(null);
+  }, [selectPlateSurface]);
+  const updatePlatePreview = useCallback((preview: PlatePreview | null) => {
+    setPlatePreviewError('');
+    setPlatePreview(preview);
+  }, []);
+  const showPlateTool = plateToolOpen && (studioWorkspace === 'model' || studioWorkspace === 'livery');
+  const plateModel = originalVehicleAssets.find(asset => asset.name === activeCustomYftName && /\.yft$/i.test(asset.name));
+  const plateAssets = useMemo(() => [...originalVehicleAssets, ...emergencyMetaAssets], [originalVehicleAssets, emergencyMetaAssets]);
+  const lastAppliedVehicleChange = appliedVehicleHistory.at(-1);
+  const canUndoVehicleChange = Boolean(lastAppliedVehicleChange
+    && isSameVehicleAssetSet(lastAppliedVehicleChange.after, { assets: originalVehicleAssets, meta: emergencyMetaAssets }));
+  useEffect(() => {
+    if (lastAppliedVehicleChange && !canUndoVehicleChange) setAppliedVehicleHistory([]);
+  }, [lastAppliedVehicleChange, canUndoVehicleChange]);
+  const framePlateSide = useCallback((side: 'front' | 'rear') => {
+    setCameraPreset(side);
+    setPlateCameraRequest({ side });
+  }, []);
 
   const [aiPrompt, setAiPrompt] = useState<string>(
     'Generate a realistic Slovak police livery for this vehicle, using modern blue, yellow, and white graphics.'
@@ -496,6 +554,318 @@ export default function App() {
   }, [sceneHistory, applyRestoredSceneSnapshot]);
   const importedSurfaceParts = React.useMemo(() => [...customPartGeometries].filter(([id]) => id !== '__full_custom_vehicle__').map(([, part]) => part), [customPartGeometries]);
   const sharedSurfaceTargets = React.useMemo(() => getSharedSurfaceTargets(importedSurfaceParts), [importedSurfaceParts]);
+
+  // Livery Studio V1 state (Gemini Vision vehicle ID + deterministic 3D-to-UV projection)
+  const [liveryCaptureRequest, setLiveryCaptureRequest] = useState<LiveryViewCaptureRequest | null>(null);
+  const liveryCaptureIdRef = useRef(0);
+  const liveryV1IdentifyAbortRef = useRef<AbortController | null>(null);
+  const liveryV1GenerateAbortRef = useRef<AbortController | null>(null);
+  const liveryV1AutoScannedKeyRef = useRef<string | null>(null);
+  const [liveryV1Captures, setLiveryV1Captures] = useState<{ front: string; side: string; rear: string } | null>(null);
+  const [liveryV1Identity, setLiveryV1Identity] = useState<VehicleIdentity | null>(null);
+  const [liveryV1Identifying, setLiveryV1Identifying] = useState(false);
+  const defaultLiveryV1Prompt = 'Modern police patrol livery in silver with continuous blue and yellow diagonal stripes and POLÍCIA lettering';
+  const [liveryV1Prompt, setLiveryV1Prompt] = useState(defaultLiveryV1Prompt);
+  const [liveryV1References, setLiveryV1References] = useState<{ photos: File[]; emblem: File | null }>({ photos: [], emblem: null });
+  const [liveryV1Generating, setLiveryV1Generating] = useState(false);
+  const [photoWrapBusy, setPhotoWrapBusy] = useState(false);
+  const photoWrapOpeningRef = useRef(false);
+  const [liveryV1Concepts, setLiveryV1Concepts] = useState<LiveryStudioConcept[]>([]);
+  const [liveryV1ConceptSource, setLiveryV1ConceptSource] = useState<string | null>(null);
+  const [liveryV1BakingConceptId, setLiveryV1BakingConceptId] = useState<string | null>(null);
+  const [liveryV1PreviewWarnings, setLiveryV1PreviewWarnings] = useState<string[]>([]);
+  const [liveryV1Error, setLiveryV1Error] = useState('');
+  const liveryV1Context = useMemo(() => ({}), [activeCustomYftName, originalVehicleAssets, uvLayoutAnalysis, importedSurfaceParts, activeLiveryTextureTarget]);
+  const liveryV1ContextRef = useRef(liveryV1Context);
+  liveryV1ContextRef.current = liveryV1Context;
+  const liveryV1PreviewAbortRef = useRef<AbortController | null>(null);
+  const [liveryV1Draft, setLiveryV1Draft] = useState<{
+    context: typeof liveryV1Context;
+    concept: LiveryStudioConcept;
+    image: HTMLImageElement;
+    targetTextureName: string;
+  } | null>(null);
+  const liveryV1Preview = aiPanelVisible && !isImporting && liveryV1Draft?.context === liveryV1Context ? liveryV1Draft : null;
+  const discardLiveryV1Draft = useCallback(() => {
+    liveryV1PreviewAbortRef.current?.abort();
+    liveryV1PreviewAbortRef.current = null;
+    setLiveryV1Draft(null);
+    setLiveryV1BakingConceptId(null);
+    setLiveryV1PreviewWarnings([]);
+  }, []);
+  const liveryV1Validation = useMemo(
+    () => validateLiveryStudioTarget(importedSurfaceParts, uvLayoutAnalysis, activeLiveryTextureTarget, ytdEntries),
+    [importedSurfaceParts, uvLayoutAnalysis, activeLiveryTextureTarget, ytdEntries]
+  );
+  const liveryV1AvailableTargets = useMemo(
+    () => (uvLayoutAnalysis?.paintableTextureTargets || []).map((target) => target.textureName),
+    [uvLayoutAnalysis]
+  );
+  const cancelLiveryV1Identification = useCallback(() => {
+    if (!liveryV1IdentifyAbortRef.current) return;
+    liveryV1IdentifyAbortRef.current.abort();
+    liveryV1IdentifyAbortRef.current = null;
+    liveryV1AutoScannedKeyRef.current = null;
+    setLiveryV1Identifying(false);
+    setLiveryCaptureRequest(null);
+  }, []);
+  const cancelLiveryV1Generation = useCallback(() => {
+    liveryV1GenerateAbortRef.current?.abort();
+    liveryV1GenerateAbortRef.current = null;
+    setLiveryV1Generating(false);
+  }, []);
+  const resetLiveryV1State = useCallback(() => {
+    cancelLiveryV1Identification();
+    cancelLiveryV1Generation();
+    liveryV1AutoScannedKeyRef.current = null;
+    discardLiveryV1Draft();
+    setLiveryV1Captures(null);
+    setLiveryV1Identity(null);
+    if (!photoWrapOpeningRef.current) setLiveryV1References({ photos: [], emblem: null });
+    setLiveryV1Concepts([]);
+    setLiveryV1ConceptSource(null);
+    setLiveryV1Error('');
+  }, [discardLiveryV1Draft, cancelLiveryV1Identification, cancelLiveryV1Generation]);
+  useEffect(() => {
+    resetLiveryV1State();
+  }, [activeCustomYftName, originalVehicleAssets, resetLiveryV1State]);
+  useEffect(() => {
+    if (!isImporting) photoWrapOpeningRef.current = false;
+  }, [isImporting]);
+  useEffect(() => {
+    cancelLiveryV1Generation();
+    discardLiveryV1Draft();
+    setLiveryV1Concepts([]);
+    setLiveryV1ConceptSource(null);
+    setLiveryV1Error('');
+  }, [liveryV1Context, discardLiveryV1Draft, cancelLiveryV1Generation]);
+  useEffect(() => {
+    if (aiPanelVisible && !isImporting) return;
+    discardLiveryV1Draft();
+    cancelLiveryV1Identification();
+    cancelLiveryV1Generation();
+  }, [aiPanelVisible, isImporting, discardLiveryV1Draft, cancelLiveryV1Identification, cancelLiveryV1Generation]);
+
+  const captureLiveryViewportViews = useCallback(
+    (signal: AbortSignal) =>
+      new Promise<{ front: string; side: string; rear: string }>((resolve, reject) => {
+        signal.throwIfAborted();
+        const abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+        setLiveryCaptureRequest({
+          id: ++liveryCaptureIdRef.current,
+          resolve: (views) => { signal.removeEventListener('abort', abort); resolve(views); },
+          reject: (error) => { signal.removeEventListener('abort', abort); reject(error); },
+        });
+      }),
+    []
+  );
+  const handleIdentifyLiveryVehicle = useCallback(async () => {
+    if (!activeCustomYftName || importedSurfaceParts.length === 0 || liveryV1IdentifyAbortRef.current) return;
+    const controller = new AbortController();
+    liveryV1IdentifyAbortRef.current = controller;
+    setLiveryV1Identifying(true);
+    setLiveryV1Error('');
+    try {
+      const views = await captureLiveryViewportViews(controller.signal);
+      if (controller.signal.aborted) return;
+      setLiveryV1Captures(views);
+      const response = await identifyVehicleViaApi(
+        {
+          frontImage: views.front,
+          sideImage: views.side,
+          rearImage: views.rear,
+          vehicleFilename: activeCustomYftName,
+          partNames: importedSurfaceParts.slice(0, 48).map((part) => part.boneName || part.name),
+        },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      setLiveryV1Identity(response.identity);
+      const description = `${response.identity.make} ${response.identity.model} (${response.identity.bodyType})`;
+      setStatusMessage(response.source === 'gemini_vision'
+        ? `Livery Studio identified ${description}.`
+        : `Filename suggestion: ${description}. Confirm or edit the vehicle details.`);
+    } catch (error) {
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return;
+      setLiveryV1Error(error instanceof Error ? error.message : 'Vehicle identification failed.');
+    } finally {
+      if (liveryV1IdentifyAbortRef.current === controller) {
+        liveryV1IdentifyAbortRef.current = null;
+        setLiveryV1Identifying(false);
+        setLiveryCaptureRequest(null);
+      }
+    }
+  }, [activeCustomYftName, importedSurfaceParts, captureLiveryViewportViews]);
+  useEffect(() => {
+    if (studioWorkspace !== 'livery' || !showAiStudioPanel || !activeCustomYftName || isImporting || importedSurfaceParts.length === 0) return;
+    const scanKey = `${activeCustomYftName}:${importedSurfaceParts.length}`;
+    if (liveryV1AutoScannedKeyRef.current === scanKey) return;
+    const raf = window.requestAnimationFrame(() => {
+      liveryV1AutoScannedKeyRef.current = scanKey;
+      void handleIdentifyLiveryVehicle();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [studioWorkspace, showAiStudioPanel, activeCustomYftName, isImporting, importedSurfaceParts.length, handleIdentifyLiveryVehicle]);
+  const handleUpdateLiveryV1Identity = useCallback((patch: Partial<VehicleIdentity>) => {
+    cancelLiveryV1Identification();
+    setLiveryV1Identity((prev) => ({
+      make: prev?.make ?? 'Unknown',
+      model: prev?.model ?? 'Unknown',
+      bodyType: prev?.bodyType ?? 'unknown',
+      confidence: 'high',
+      notes: '',
+      ...patch,
+      source: 'manual',
+    }));
+  }, [cancelLiveryV1Identification]);
+  const handleLiveryV1References = (references: typeof liveryV1References) => {
+    if (references.photos.length > 6) {
+      setLiveryV1Error('Choose up to 6 livery reference photos.');
+      return;
+    }
+    if (references.photos.length && !liveryV1References.photos.length && liveryV1Prompt === defaultLiveryV1Prompt) {
+      setLiveryV1Prompt('');
+    }
+    setLiveryV1References(references);
+    setLiveryV1Concepts([]);
+    setLiveryV1ConceptSource(null);
+    setLiveryV1Error('');
+  };
+  const handleGenerateLiveryV1Concepts = useCallback(async () => {
+    if (!activeCustomYftName || liveryV1GenerateAbortRef.current || liveryV1Preview || photoWrapBusy) return;
+    if (!liveryV1Validation.canBake) {
+      setLiveryV1Error(liveryV1Validation.blockers[0] || 'This vehicle UV layout cannot be safely baked.');
+      return;
+    }
+    const trimmedPrompt = liveryV1Prompt.trim();
+    if (!trimmedPrompt && !liveryV1References.photos.length) {
+      setLiveryV1Error('Enter a livery design prompt first.');
+      return;
+    }
+    const controller = new AbortController();
+    liveryV1GenerateAbortRef.current = controller;
+    setLiveryV1Generating(true);
+    setLiveryV1Error('');
+    try {
+      const referenceImages = await encodeLiveryReferencePhotos(liveryV1References.photos, controller.signal);
+      const response = await generateLiveryConceptsViaApi(
+        {
+          prompt: trimmedPrompt,
+          vehicle: {
+            make: liveryV1Identity?.make?.trim() || 'Unknown',
+            model: liveryV1Identity?.model?.trim() || 'Unknown',
+            bodyType: liveryV1Identity?.bodyType || 'unknown',
+          },
+          availablePanels: liveryV1Validation.availablePanels,
+          textEligiblePanels: liveryV1Validation.textEligiblePanels,
+          rejectedPanels: liveryV1Validation.rejectedPanels,
+          vehicleFilename: activeCustomYftName,
+          referenceImages,
+          hasEmblem: Boolean(liveryV1References.emblem),
+        },
+        controller.signal
+      );
+      if (controller.signal.aborted || liveryV1ContextRef.current !== liveryV1Context) return;
+      setLiveryV1Concepts(response.concepts);
+      const source = response.model === 'gemini-4-neon' ? 'Gemini 4 Neon'
+        : response.model === 'gemini-4-hydrogen' ? 'Gemini 4 Hydrogen'
+        : response.model === 'gemini-3.5-flash-lite' ? 'Gemini 3.5 Flash-Lite'
+        : response.source === 'photo_palette' ? 'Local color draft'
+        : response.source === 'gemini' ? 'Gemini AI' : 'Deterministic';
+      setLiveryV1ConceptSource(response.thinkingLevel ? `${source} · ${response.thinkingLevel}` : source);
+      setStatusMessage(response.source === 'photo_palette'
+        ? `Created a local color draft for ${activeCustomYftName}.`
+        : referenceImages.length
+          ? `Created a concept from ${referenceImages.length} photos for ${activeCustomYftName}.`
+          : `Generated ${response.concepts.length} Livery Studio V1 concepts for ${activeCustomYftName}.`);
+    } catch (error) {
+      if (controller.signal.aborted || liveryV1ContextRef.current !== liveryV1Context) return;
+      setLiveryV1Error(error instanceof Error ? error.message : 'Livery concept generation failed.');
+    } finally {
+      if (liveryV1GenerateAbortRef.current === controller) {
+        liveryV1GenerateAbortRef.current = null;
+        setLiveryV1Generating(false);
+      }
+    }
+  }, [activeCustomYftName, liveryV1Validation, liveryV1Prompt, liveryV1Identity, liveryV1Context, liveryV1Preview, liveryV1References, photoWrapBusy]);
+  const handlePreviewLiveryV1Concept = useCallback(async (concept: LiveryStudioConcept) => {
+    const target = liveryV1Validation.targetTextureName;
+    if (!liveryV1Validation.canBake || !target || uvEditPreview?.size) {
+      setLiveryV1Error(uvEditPreview?.size
+        ? 'Save or cancel the UV draft before projecting a livery.'
+        : liveryV1Validation.blockers[0] || 'This vehicle UV layout cannot be safely baked.');
+      return;
+    }
+    const controller = new AbortController();
+    liveryV1PreviewAbortRef.current?.abort();
+    liveryV1PreviewAbortRef.current = controller;
+    setLiveryV1BakingConceptId(concept.id);
+    setLiveryV1Error('');
+    try {
+      let sourceImage = getBoundLiveryImage(customTextureBinding, target);
+      const entry = ytdEntries.find((item) => normalizeTextureTarget(item.name) === normalizeTextureTarget(target));
+      if (!sourceImage && entry?.dataUrl) {
+        sourceImage = new Image();
+        sourceImage.src = entry.dataUrl;
+        await sourceImage.decode();
+      }
+      const emblem = liveryV1References.emblem && concept.texts.some((placement) => placement.artwork === 'emblem')
+        ? await loadLiveryEmblem(liveryV1References.emblem)
+        : undefined;
+      if (controller.signal.aborted || liveryV1ContextRef.current !== liveryV1Context) return;
+      const baked = bakeLiveryStudioConceptToDataUrl(concept, importedSurfaceParts, uvLayoutAnalysis, target, ytdEntries, sourceImage, emblem);
+      const image = new Image();
+      image.src = baked.dataUrl;
+      await image.decode();
+      if (controller.signal.aborted || liveryV1ContextRef.current !== liveryV1Context) return;
+      setLiveryV1Draft({ context: liveryV1Context, concept, image, targetTextureName: target });
+      setLiveryV1PreviewWarnings([
+        ...baked.validation.warnings,
+        ...baked.skippedTexts.map((item) => `${item.panel}: skipped "${item.text}" (${item.reason})`),
+      ]);
+      setStatusMessage(`Previewing "${concept.title}" on ${target} (${baked.width}×${baked.height}).`);
+    } catch (error) {
+      if (!controller.signal.aborted && liveryV1ContextRef.current === liveryV1Context) {
+        setLiveryV1Error(error instanceof Error ? error.message : 'Failed to project livery onto vehicle UVs.');
+      }
+    } finally {
+      if (liveryV1PreviewAbortRef.current === controller) {
+        liveryV1PreviewAbortRef.current = null;
+        setLiveryV1BakingConceptId(null);
+      }
+    }
+  }, [liveryV1Validation, uvEditPreview, liveryV1Context, customTextureBinding, importedSurfaceParts, uvLayoutAnalysis, ytdEntries, liveryV1References.emblem]);
+
+  const handleCancelLiveryV1Preview = useCallback(() => {
+    discardLiveryV1Draft();
+    setLiveryV1Error('');
+    setStatusMessage('Cancelled Livery Studio preview.');
+  }, [discardLiveryV1Draft]);
+  const handleApplyLiveryV1Preview = useCallback(() => {
+    if (!liveryV1Preview || liveryV1PreviewAbortRef.current || uvEditPreview?.size) return;
+    const { image, targetTextureName, concept } = liveryV1Preview;
+    const normalized = normalizeTextureTarget(targetTextureName);
+    const matchesTarget = (name: string) => normalizeTextureTarget(name) === normalized;
+    restoreLiveryTexture({ image, targetTextureName });
+    setYtdEntries((entries) => {
+      const current = entries.find((entry) => matchesTarget(entry.name));
+      const artwork = { dataUrl: image.src, width: image.naturalWidth, height: image.naturalHeight };
+      return current
+        ? entries.map((entry) => entry === current ? { ...entry, ...artwork } : entry)
+        : [...entries, { id: `livery-studio:${normalized}`, name: targetTextureName, compression: 'A8R8G8B8', mipLevels: 1, srgb: true, sourceFile: 'Livery Studio', ...artwork }];
+    });
+    setLiveryTextureTarget(targetTextureName);
+    setLiveryPreset('clean_factory');
+    setPhotoshopLayers((layers) => layers.filter((layer) => layer.targetTextureName && !matchesTarget(layer.targetTextureName)));
+    setStamps((stamps) => stamps.filter((stamp) => stamp.targetTextureName && !matchesTarget(stamp.targetTextureName)));
+    setTextureTransform({ ...DEFAULT_LIVERY_TEXTURE_TRANSFORM });
+    setTextureRevision((r) => r + 1);
+    discardLiveryV1Draft();
+    setLiveryV1Error('');
+    setStatusMessage(`Applied "${concept.title}" to ${targetTextureName} (${image.naturalWidth}×${image.naturalHeight}).`);
+  }, [liveryV1Preview, uvEditPreview, restoreLiveryTexture, setLiveryTextureTarget, discardLiveryV1Draft]);
+
   const emergencyLights = React.useMemo<EmergencyLight[]>(() => (emergencyInspection?.lights || []).map(light => ({ ...light,
     partIds: importedSurfaceParts.filter(part => light.kind === 'siren'
       ? light.boneNames.some(bone => bone.toLowerCase() === part.boneName.toLowerCase()) && isEmergencyEmissiveShader(part.authoredShader || '')
@@ -507,21 +877,43 @@ export default function App() {
     binding: customTextureBinding ? [customTextureBinding.targetTextureName, customTextureBinding.image.src] : null, surfaceColorEdits });
   const emergencyNativeState = JSON.stringify({ parts, rigState, uvDraft: !!(showAdvancedUv && uvEditPreview?.size) });
   const emergencyDraftState = JSON.stringify({ colors: emergencyEdits, controls: emergencyControls, matchShade: emergencyMatchShade });
+  const hasLightDraft = Object.keys(emergencyEdits).length > 0 || emergencyControls.edits.length > 0 || emergencyControls.bpm !== undefined;
   const emergencySceneRef = useRef({ assets: originalVehicleAssets, meta: emergencyMetaAssets, model: activeCustomYftName, visual: emergencyVisualState, geometry: customPartGeometries, nativeState: emergencyNativeState, importBusy: isImporting, inspection: emergencyInspection, draft: emergencyDraftState });
   emergencySceneRef.current = { assets: originalVehicleAssets, meta: emergencyMetaAssets, model: activeCustomYftName, visual: emergencyVisualState, geometry: customPartGeometries, nativeState: emergencyNativeState, importBusy: isImporting, inspection: emergencyInspection, draft: emergencyDraftState };
   useEffect(() => {
-    emergencyOperationRef.current?.abort();
-    setEmergencyPlaybackEnabled(false);
+    const tracker = emergencyOpTrackerRef.current;
+    if (nativeUvApplyingRef.current) return;
+    tracker.cancelAll();
+    if (!resumeAppliedLightPlayback.current || !isSameVehicleAssetSet(resumeAppliedLightPlayback.current, { assets: originalVehicleAssets, meta: emergencyMetaAssets })) {
+      setEmergencyPlaybackEnabled(false);
+    }
+    resumeAppliedLightPlayback.current = null;
+    setViewportElsPick(null);
     setEmergencyInspection(null); setEmergencyEdits({}); setEmergencyControls(EMPTY_EMERGENCY_CONTROLS); setEmergencySelected([]); setEmergencyShared(false); setEmergencyError(''); setEmergencyBusy(false);
     if (isImporting || !activeCustomYftName || !originalVehicleAssets.some(a => a.name === activeCustomYftName && /\.yft$/i.test(a.name))) { setEmergencyScanning(false); return; }
     if (emergencyVisualBaselineRef.current?.assets !== originalVehicleAssets)
       emergencyVisualBaselineRef.current = { assets: originalVehicleAssets, value: emergencySceneRef.current.visual };
-    const controller = new AbortController(); emergencyOperationRef.current = controller; setEmergencyScanning(true);
-    inspectEmergencyLights([...originalVehicleAssets, ...emergencyMetaAssets], activeCustomYftName, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setEmergencyInspection(result); })
-      .catch(error => { if (!controller.signal.aborted) setEmergencyError(error instanceof Error ? error.message : 'Emergency light detection failed.'); })
-      .finally(() => { if (!controller.signal.aborted) setEmergencyScanning(false); });
-    return () => controller.abort();
+    const op = tracker.begin();
+    setEmergencyScanning(true);
+    inspectEmergencyLights([...originalVehicleAssets, ...emergencyMetaAssets], activeCustomYftName, op.controller.signal)
+      .then(result => {
+        if (!tracker.isCurrent(op)) return;
+        setEmergencyError('');
+        setEmergencyInspection(result);
+      })
+      .catch(error => {
+        if (tracker.shouldReportError(op, error)) {
+          setEmergencyError(error instanceof Error ? error.message : 'Emergency light detection failed.');
+        }
+      })
+      .finally(() => {
+        if (tracker.isCurrent(op)) setEmergencyScanning(false);
+        tracker.release(op);
+      });
+    return () => {
+      op.controller.abort();
+      tracker.release(op);
+    };
   }, [originalVehicleAssets, emergencyMetaAssets, activeCustomYftName, isImporting, emergencyScanRevision]);
   const activeMaterial =
     materials[activeMaterialId] ||
@@ -584,11 +976,12 @@ export default function App() {
       textureTransform: { ...DEFAULT_LIVERY_TEXTURE_TRANSFORM },
     }]);
     setHistoryIndex(0);
+    resetLiveryV1State();
     setLastAssistantFeedback('New scene ready · Import a vehicle or create a livery.');
     setGeometryRevision((r) => r + 1);
     setTextureRevision((r) => r + 1);
     setStatusMessage('Created New Skytool Scene (Default Cube)');
-  }, []);
+  }, [resetLiveryV1State]);
 
   const handleSelectPart = useCallback(
     (partId: string) => {
@@ -1586,6 +1979,11 @@ export default function App() {
     setParts((prev) => prev.map((p) => (p.id === partId ? { ...p, visible: !p.visible } : p)));
   };
 
+  const handleSetPartsVisibility = (partIds: string[], visible: boolean) => {
+    const targets = new Set(partIds);
+    setParts(prev => prev.map(part => targets.has(part.id) && part.visible !== visible ? { ...part, visible } : part));
+  };
+
   const handleUpdateRigState = (patch: Partial<VehicleRigState>) => {
     setRigState((prev) => ({ ...prev, ...patch }));
   };
@@ -1638,12 +2036,15 @@ export default function App() {
   const handleExportUvTemplatePng = useCallback(
     async (background: 'white' | 'transparent', options: TemplateExportConfig) => {
       const target = options.targetTextureName;
-      if (!uvLayoutAnalysis?.paintableTextureTargets?.some((item) =>
-        normalizeTextureTarget(item.textureName) === normalizeTextureTarget(target))) return;
+      const projection = target === PROJECTED_BODY_TARGET && uvLayoutAnalysis?.bodyUvTemplates?.needsProjection
+        ? options.projectedBody : undefined;
+      const selectedTemplate = getUvTemplateTargets(uvLayoutAnalysis).find(item => item.id === target);
+      if (!selectedTemplate && !projection) return;
       const canvas = document.createElement('canvas');
       canvas.width = options.width || 2048;
       canvas.height = options.height || 2048;
-      renderVehicleUvTemplateToCanvas(canvas, null, uvLayoutAnalysis, {
+      const analysis = projection && uvLayoutAnalysis ? { ...uvLayoutAnalysis, boneIslands: projection.islands } : bodyUvTemplateView(uvLayoutAnalysis);
+      renderVehicleUvTemplateToCanvas(canvas, null, analysis, {
         uvDisplayMode: options.uvDisplayMode || 'clean_template',
         templateStyle: background,
         wireframeColor: options.wireframeColor,
@@ -1659,10 +2060,25 @@ export default function App() {
       }
       const sanitizePart = (value: string) => value.replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_').trim() || 'template';
       const vehicle = sanitizePart((activeCustomYftName || 'vehicle').replace(/\.(yft\.xml|yft|ydr|obj|glb)$/i, ''));
-      const safeTarget = sanitizePart(target);
+      const safeTarget = sanitizePart(selectedTemplate?.textureName || target);
       const style = options.guidesOnlyOverlay ? 'guides_overlay' : background;
-      const fileName = `${vehicle}_${safeTarget}_uv_template_${style}_${canvas.width}x${canvas.height}.png`;
-      const url = URL.createObjectURL(blob);
+      const base = `${vehicle}_${safeTarget}`;
+      const pngName = `${base}_uv_template_${style}_${canvas.width}x${canvas.height}.png`;
+      let fileName = pngName, download: Blob = blob;
+      if (projection && options.includeMesh) {
+        const meshName = base.replace(/[^\w.-]/g, '_');
+        const textureName = `${meshName}.png`;
+        const materialName = `${meshName}.mtl`;
+        const archive = zipSync({
+          [textureName]: new Uint8Array(await blob.arrayBuffer()),
+          [`${meshName}.obj`]: strToU8(serializeProjectedBodyObj(projection, materialName)),
+          [materialName]: strToU8(`newmtl projected_body\nKd 1 1 1\nmap_Kd ${textureName}\n`),
+          'README.txt': strToU8('Projected body template\n\nOpen the OBJ with the MTL and PNG from this folder. Paint over the PNG at its original dimensions and use it as the diffuse map. Each projection can share pixels between faces. Installing this artwork on a YFT requires importing the projected UVs and configuring a compatible paint material in an external model editor.\n'),
+        }, { level: 1 });
+        fileName = `${meshName}.zip`;
+        download = new Blob([archive.slice().buffer], { type: 'application/zip' });
+      }
+      const url = URL.createObjectURL(download);
       const link = document.createElement('a');
       link.href = url;
       link.download = fileName;
@@ -1762,17 +2178,7 @@ export default function App() {
         const sortedTextures = [...rsc7TexResult.textures].sort((a, b) =>
           a.id === primaryCandidate?.id ? -1 : b.id === primaryCandidate?.id ? 1 : 0
         );
-        const extractedEntries: YtdTextureEntry[] = sortedTextures.map((t) => ({
-          id: t.id,
-          name: t.name,
-          width: t.width,
-          height: t.height,
-          compression: t.formatName === 'DXT3' ? 'DXT5' : t.formatName,
-          mipLevels: t.mipLevels,
-          srgb: true,
-          sourceFile: file.name,
-          dataUrl: t.dataUrl,
-        }));
+        const extractedEntries = nativeTextureEntries(file.name, sortedTextures);
         setYtdEntries((prev) => {
           const existingNames = new Set(extractedEntries.map((e) => e.name.toLowerCase()));
           return [
@@ -1898,7 +2304,9 @@ export default function App() {
     const nativeAssets = lower.endsWith('.yft') && parsedVehicle.extractionMode === 'RSC7_EXACT_GEOMETRY'
       ? [...retainedAssets.filter((asset) => asset.name.toLowerCase() !== lower), { name: file.name, buffer }]
       : [];
-    setPreservedVehicleAssets(nativeAssets);
+    if (!nativeUvApplyingRef.current) {
+      setPreservedVehicleAssets(nativeAssets);
+    }
     setOriginalYtdBuffer(nativeAssets.find((asset) => /\.ytd$/i.test(asset.name))?.buffer || null);
     const existingEntries = previous.modelName && sourceKey(previous.modelName) !== sourceKey(file.name)
       ? previous.entries.filter((entry) => sourceKey(entry.sourceFile) === sourceKey(file.name))
@@ -1922,24 +2330,7 @@ export default function App() {
         );
       }
 
-      const matId = importedMaterialId(partGeo);
-
-      return {
-        id: partGeo.id,
-        name: partGeo.name,
-        boneName: partGeo.boneName,
-        category: partGeo.category,
-        materialId: matId,
-        visible: true,
-        locked: false,
-        vertexCount: partGeo.vertexCount,
-        triangleCount: partGeo.triangleCount,
-        uvProjection: 'smart_livery',
-        explodeVector: partGeo.explodeVector,
-        positionOffset: [0, 0, 0],
-        rotationOffset: [0, 0, 0],
-        scaleMultiplier: [1, 1, 1],
-      };
+      return importedPartSpec(partGeo);
     });
 
     setPhotoshopLayers([]);
@@ -1958,17 +2349,7 @@ export default function App() {
       const sortedEmbedded = [...parsedVehicle.extractedTextures].sort((a, b) =>
         a.id === bestEmbedded?.id ? -1 : b.id === bestEmbedded?.id ? 1 : 0
       );
-      const embeddedEntries: YtdTextureEntry[] = sortedEmbedded.map((t) => ({
-        id: t.id,
-        name: t.name,
-        width: t.width,
-        height: t.height,
-        compression: t.formatName === 'DXT3' ? 'DXT5' : t.formatName,
-        mipLevels: t.mipLevels,
-        srgb: true,
-        sourceFile: file.name,
-        dataUrl: t.dataUrl,
-      }));
+      const embeddedEntries = nativeTextureEntries(file.name, sortedEmbedded);
       // Merge imported vehicle's embedded textures with any already-uploaded .YTD textures
       setYtdEntries((prev) => {
         const embeddedNames = new Set(embeddedEntries.map((e) => e.name.toLowerCase()));
@@ -2043,12 +2424,22 @@ export default function App() {
   };
 
   // Multi-file upload orchestrator (handles uploading *.yft + *.ytd together)
-  const handleUploadFiles = async (fileList: FileList | File[]) => {
+  const handleUploadFiles = async (fileList: FileList | File[], options?: { strict?: boolean; photoWrapTransition?: boolean }) => {
+    if (vehicleChangeInFlight.current) {
+      const message = 'Wait for the current vehicle change to finish before importing.';
+      setStatusMessage(message);
+      if (options?.strict) throw new Error(message);
+      return;
+    }
     const files = Array.from(fileList);
     if (files.length === 0) return;
-    if (importAbortRef.current) return;
+    if (importAbortRef.current) {
+      if (options?.strict) throw new Error('Wait for the current vehicle import to finish.');
+      return;
+    }
     const controller = new AbortController();
     importAbortRef.current = controller;
+    photoWrapOpeningRef.current = options?.photoWrapTransition === true;
     setIsImporting(true);
 
     const companions = files.filter((file) => /\.yft$/i.test(file.name) && !/_hi\.yft$/i.test(file.name) &&
@@ -2073,8 +2464,13 @@ export default function App() {
           setStatusMessage(`Importing ${file.name} · Reading file…`);
           await handleUploadSingleFile(file, controller.signal);
         } catch (err) {
-          if (controller.signal.aborted) { setStatusMessage('Import cancelled'); break; }
+          if (controller.signal.aborted) {
+            setStatusMessage('Import cancelled');
+            if (options?.strict) throw new Error('Import cancelled.');
+            break;
+          }
           setStatusMessage(`Import failed for "${file.name}": ${err instanceof Error ? err.message : String(err)}`);
+          if (options?.strict) throw err;
         }
       }
       for (const companion of companions) {
@@ -2091,6 +2487,10 @@ export default function App() {
 
   // Trigger Export (.yft.xml, .obj, .glb, .ytd_png, .dds)
   const handleTriggerExport = (format: 'glb' | 'obj' | 'yft_xml' | 'ytd_png' | 'dds') => {
+    if (liveryV1Preview) {
+      setStatusMessage('Apply or cancel the livery preview before exporting.');
+      return;
+    }
     const baseExportName = (activeCustomYftName || 'skytool_scene').replace(
       /\.(yft\.xml|yft|ydr|obj|glb)$/i,
       ''
@@ -2220,9 +2620,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleHistoryKeyDown);
   }, [handleUndo, handleRedo, handleSceneUndo, handleSceneRedo, aiPanelVisible, showPhotoshooting]);
 
+  const isLegacyLiveryGeneratorEnabled = (): boolean => false;
+
   const applyLiveryVariationSpec = useCallback(
     async (spec: LiveryVariationSpec, actionLabel: string) => {
-      if (!isStudioWorkspaceAvailable('livery')) return;
+      // Legacy unreliable livery generator remains permanently disabled in favor of Livery Studio V1.
+      if (!isLegacyLiveryGeneratorEnabled()) return;
       let targetUvAnalysis = uvLayoutAnalysis;
       if (parts.length <= 1) {
         const yftBuf = createSampleUploadableYftBuffer('kodiaqpz_hi');
@@ -2311,7 +2714,8 @@ export default function App() {
 
   const handleRunAiGenerate = useCallback(
     async (promptOverride?: string) => {
-      if (!isStudioWorkspaceAvailable('livery')) return;
+      // Legacy unreliable livery generator remains permanently disabled in favor of Livery Studio V1.
+      if (!isLegacyLiveryGeneratorEnabled()) return;
       const activePromptText = (promptOverride ?? aiPrompt).trim();
       if (!activePromptText) return;
       setAiLoading(true);
@@ -2373,7 +2777,8 @@ export default function App() {
       dominantHexes: string[];
       imageDataUrls?: string[];
     }) => {
-      if (!isStudioWorkspaceAvailable('livery')) return;
+      // Legacy unreliable reference analyzer remains permanently disabled in favor of Livery Studio V1.
+      if (!isLegacyLiveryGeneratorEnabled()) return;
       setAiLoading(true);
       try {
         const res = await studioFetch('/api/ai/reference-analyze', {
@@ -2484,7 +2889,8 @@ export default function App() {
 
   const handleRunConversationalEdit = useCallback(
     async (cmdOverride?: string) => {
-      if (!isStudioWorkspaceAvailable('livery')) return;
+      // Legacy unreliable conversational livery editor remains permanently disabled in favor of Livery Studio V1.
+      if (!isLegacyLiveryGeneratorEnabled()) return;
       const cmd = (cmdOverride ?? commandInput).trim();
       if (!cmd) return;
 
@@ -2598,18 +3004,31 @@ export default function App() {
     [parts]
   );
 
-  const handleDownloadOriginalYft = useCallback(() => {
-    if (!originalYftBuffer) return;
+  const handleDownloadSourceYft = useCallback(async () => {
+    if (!originalYftBuffer || emergencyBusy || emergencyScanning || isImporting) return;
     const original = nativeUvSession?.originals.find(asset => asset.name === activeCustomYftName)?.buffer || originalYftBuffer;
-    const blob = new Blob([original], { type: 'application/octet-stream' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = activeCustomYftName || 'vehicle_hi.yft';
-    a.click();
-    URL.revokeObjectURL(url);
-    setStatusMessage(`Downloaded preserved original .YFT binary (${activeCustomYftName || 'vehicle_hi.yft'})`);
-  }, [originalYftBuffer, activeCustomYftName, nativeUvSession]);
+    const name = activeCustomYftName || 'vehicle.yft';
+    const entries = new Map([[name, new Uint8Array(original)]]);
+    const tracker = emergencyOpTrackerRef.current, op = tracker.begin();
+    setEmergencyBusy(true);
+    try {
+      await markNativeModelsForDownload(entries, op.controller.signal);
+      if (!tracker.isCurrent(op)) return;
+      const bytes = Uint8Array.from(entries.get(name)!);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setStatusMessage(`Downloaded ${name} with the SKYTOOL export mark.`);
+    } catch (error) {
+      if (tracker.shouldReportError(op, error)) setStatusMessage(error instanceof Error ? error.message : 'Could not mark the source YFT.');
+    } finally {
+      if (tracker.isCurrent(op)) setEmergencyBusy(false);
+      tracker.release(op);
+    }
+  }, [originalYftBuffer, activeCustomYftName, nativeUvSession, emergencyBusy, emergencyScanning, isImporting]);
 
   const advancedUvSources = React.useMemo(() => nativeUvSession?.originals || originalVehicleAssets.filter(asset => /\.yft$/i.test(asset.name)), [nativeUvSession, originalVehicleAssets]);
   const openAdvancedUv = () => {
@@ -2670,10 +3089,168 @@ export default function App() {
     setEmergencyError(''); setSelectedPartId(partId);
     setEmergencySelected(previous => additive ? [...new Set([...previous, ...picked])] : picked);
   }, [emergencyLights]);
+  const handleViewportElsPick = useCallback((bone: string) => {
+    if (!emergencyInspection) return;
+    setEmergencyError('');
+    setViewportElsPick({ bone, assetFingerprint: emergencyInspection.assetFingerprint });
+  }, [emergencyInspection]);
+  const handleViewportElsPickHandled = useCallback((request: ElsExtraPickRequest) => {
+    setViewportElsPick(previous => previous === request ? null : previous);
+  }, []);
   const handleEmergencyApply = (color: string) => {
     const selected = emergencyLights.filter(light => emergencySelected.includes(light.id));
     if (!selected.length || selected.some(light => !light.editable || (light.shared && !emergencyShared))) return;
     setEmergencyEdits(previous => ({ ...previous, ...Object.fromEntries(selected.map(light => [light.id, color])) })); setEmergencyError('');
+  };
+
+  const assertCurrentVehicle = (current: typeof emergencySceneRef.current) => {
+    const latest = emergencySceneRef.current;
+    if (!isSameVehicleAssetSet(current, latest) || latest.model !== current.model || latest.visual !== current.visual
+      || latest.geometry !== current.geometry || latest.nativeState !== current.nativeState || latest.draft !== current.draft || latest.importBusy) {
+      throw new Error('The active vehicle changed during validation. Try again on the current vehicle.');
+    }
+  };
+
+  const validateVehicleForApply = async () => {
+    if (nativeUvSession || uvEditPreview?.size || liveryV1Preview) throw new Error('Finish and reimport the saved UV or livery changes before applying vehicle changes.');
+    if (emergencyVisualBaselineRef.current?.assets === originalVehicleAssets && emergencyVisualBaselineRef.current.value !== emergencySceneRef.current.visual) {
+      throw new Error('Save and reimport pending paint or material changes before applying a native vehicle update.');
+    }
+    const blockers = getNativeExportBlockers(parts, importedSurfaceParts, materials, textureTransform, rigState);
+    if (blockers.length || await fingerprintVehicleGeometry(importedSurfaceParts) !== emergencyOriginalGeometryRef.current) {
+      throw new Error('Restore the imported vehicle geometry before applying this change.');
+    }
+  };
+
+  const prepareAppliedVehicle = async (before: typeof emergencySceneRef.current, after: VehicleAssetSet, signal: AbortSignal) => {
+    const active = after.assets.find(asset => asset.name === before.model);
+    if (!active) throw new Error('The update did not retain the active vehicle model.');
+    const replacingModel = active !== before.assets.find(asset => asset.name === before.model);
+    const changedDictionaries = after.assets.filter(asset => /\.ytd$/i.test(asset.name) && !before.assets.includes(asset));
+    const options = { signal, onProgress: (message: string) => setStatusMessage(`Updating vehicle · ${message}`) };
+    const model = replacingModel ? await importVehicleInWorker(active.name, active.buffer, options) : null;
+    if (model && model.extractionMode !== 'RSC7_EXACT_GEOMETRY') throw new Error('The updated model did not reopen as exact native vehicle geometry.');
+    const geometryFingerprint = model ? await fingerprintVehicleGeometry(model.parts) : null;
+    const replacementEntries: YtdTextureEntry[] = [];
+    for (const dictionary of changedDictionaries) {
+      const archive = await importArchiveInWorker(dictionary.name, dictionary.buffer, options);
+      if (!archive.isRsc7 || !archive.decompressedByteLength || !archive.textures.length) {
+        throw new Error(`The updated texture dictionary could not reopen (${dictionary.name}).`);
+      }
+      replacementEntries.push(...nativeTextureEntries(dictionary.name, archive.textures));
+    }
+    if (model) replacementEntries.push(...nativeTextureEntries(active.name, model.extractedTextures));
+    signal.throwIfAborted();
+    assertCurrentVehicle(before);
+    const sources = new Set(changedDictionaries.map(asset => asset.name.toLowerCase()));
+    if (model) sources.add(active.name.toLowerCase());
+    const oldEntries = textureContextRef.current.entries;
+    const replacements = new Map(replacementEntries.map(entry => [
+      `${entry.sourceFile.toLowerCase()}:${normalizeTextureTarget(entry.name)}`, entry,
+    ]));
+    const entries = oldEntries.flatMap(entry => {
+      const name = entry.sourceFile.toLowerCase();
+      if (!sources.has(name)) return [entry];
+      const key = `${name}:${normalizeTextureTarget(entry.name)}`;
+      const replacement = replacements.get(key);
+      replacements.delete(key);
+      return replacement ? [replacement] : [];
+    }).concat([...replacements.values()]);
+
+    return () => {
+      if (model) {
+        const geometries = new Map(model.parts.map(geometry => [geometry.id, geometry]));
+        geometries.set('__full_custom_vehicle__', model.parts[0]);
+        const nextParts = model.parts.map(importedPartSpec);
+        const selected = nextParts.find(part => part.id === selectedPartId);
+        setSelectedPartId(selected?.id || nextParts[0]?.id || 'Cube');
+        setSelectedUvIslandId(null);
+        setCustomPartGeometries(geometries);
+        setParts(nextParts);
+        setLastImportedSummary(model.summary);
+        setUvLayoutAnalysis(model.uvLayoutAnalysis || null);
+        setOriginalYftBuffer(active.buffer);
+        setSceneHistory(createEmptySceneHistory(25));
+        setLastMeshOp(null);
+        setGeometryRevision(value => value + 1);
+        emergencyOriginalGeometryRef.current = geometryFingerprint!;
+      }
+      if (sources.size) {
+        const boundImage = customTextureBinding?.image.src;
+        if (boundImage && oldEntries.some(entry => sources.has(entry.sourceFile.toLowerCase()) && entry.dataUrl === boundImage)
+          && !entries.some(entry => entry.dataUrl === boundImage)) clearCustomTexture();
+        textureContextRef.current = {
+          ...textureContextRef.current, entries, ...(model ? { analysis: model.uvLayoutAnalysis || null } : {}),
+        };
+        setYtdEntries(entries);
+        setActiveLiveryEntryId(value => entries.some(entry => entry.id === value) ? value : null);
+        setOriginalYtdBuffer(after.assets.find(asset => /\.ytd$/i.test(asset.name))?.buffer || null);
+        setTextureRevision(value => value + 1);
+      }
+      resumeAppliedLightPlayback.current = after;
+      setPreservedVehicleAssets(after.assets);
+      setEmergencyMetaAssets(after.meta);
+      updatePlatePreview(null);
+    };
+  };
+
+  const runVehicleChange = async (prepare: (current: typeof emergencySceneRef.current, signal: AbortSignal) => Promise<void>) => {
+    if (vehicleChangeInFlight.current || emergencyBusy || emergencyScanning || isImporting) throw new Error('Wait for the current vehicle operation to finish.');
+    const current = emergencySceneRef.current;
+    if (!current.model) throw new Error('Import a native vehicle first.');
+    const progress = new AbortController();
+    vehicleChangeInFlight.current = progress;
+    setEmergencyBusy(true);
+    setEmergencyError('');
+    try {
+      await validateVehicleForApply();
+      assertCurrentVehicle(current);
+      await prepare(current, progress.signal);
+    } finally {
+      vehicleChangeInFlight.current = null;
+      setEmergencyBusy(false);
+    }
+  };
+
+  const applyVehicleUpdate = async (label: string, produce: (current: typeof emergencySceneRef.current, signal: AbortSignal) => Promise<Uint8Array>, sirens?: number[]) => {
+    await runVehicleChange(async (current, signal) => {
+      setStatusMessage(`Applying ${label.toLowerCase()} to the vehicle…`);
+      const after = mergeAppliedVehiclePatch(current, await produce(current, signal));
+      if (!isSameVehicleAssetSet(current, after)) {
+        const commit = await prepareAppliedVehicle(current, after, signal);
+        commit();
+        const before = { assets: current.assets, meta: current.meta };
+        setAppliedVehicleHistory(previous => [...previous.slice(-7), { label, before, after, previousSirens: recentlyConvertedSirens }]);
+        if (sirens) setRecentlyConvertedSirens(sirens);
+      } else {
+        assertCurrentVehicle(current);
+      }
+      setStatusMessage(`Applied ${label.toLowerCase()}. Export the vehicle when ready.`);
+    });
+  };
+
+  const handleApplyPlates = async (mounts: PlateMount[]) => {
+    if (hasLightDraft) throw new Error('Apply or reset the changes in Lights before installing the plates.');
+    const model = plateModel;
+    if (!model) throw new Error('Import the original vehicle YFT first.');
+    await applyVehicleUpdate('license plates', (current, signal) => applyLicensePlates(model, [...current.assets, ...current.meta], mounts, signal));
+  };
+
+  const handleUndoVehicleChange = async () => {
+    if (!lastAppliedVehicleChange || !canUndoVehicleChange) return;
+    try {
+      if (platePreview || hasLightDraft) throw new Error('Apply or cancel the current preview before undoing an applied change.');
+      await runVehicleChange(async (current, signal) => {
+        const commit = await prepareAppliedVehicle(current, lastAppliedVehicleChange.before, signal);
+        commit();
+        setAppliedVehicleHistory(previous => previous.slice(0, -1));
+        setRecentlyConvertedSirens(lastAppliedVehicleChange.previousSirens);
+        setPlateToolOpen(false);
+        setStatusMessage(`Undid ${lastAppliedVehicleChange.label.toLowerCase()}.`);
+      });
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Could not undo the applied vehicle change.');
+    }
   };
   const handleEmergencyControls = (controls: EmergencyControls) => {
     if (emergencyBusy || emergencyScanning || isImporting) return;
@@ -2707,42 +3284,37 @@ export default function App() {
       setEmergencyShared(false); setEmergencyError(''); setStatusMessage('Loaded lighting configuration. Review shared users before exporting.');
     } catch (reason) { setEmergencyError(reason instanceof Error ? reason.message : 'Invalid lighting configuration.'); }
   };
-  const handleEmergencyExport = async () => {
-    if (!emergencyInspection || !activeCustomYftName || emergencyBusy || emergencyScanning || isImporting) return;
-    const current = emergencySceneRef.current;
-    const controller = new AbortController(); emergencyOperationRef.current?.abort(); emergencyOperationRef.current = controller;
-    setEmergencyBusy(true); setEmergencyError('');
+  const handleApplyLightChanges = async () => {
+    const inspection = emergencyInspection;
+    if (!inspection || !hasLightDraft) return;
     try {
-      if (showAdvancedUv && uvEditPreview?.size) throw new Error('Save or cancel the UV draft before exporting light changes.');
-      const blockers = getNativeExportBlockers(parts, importedSurfaceParts, materials, textureTransform, rigState);
-      if (blockers.length) throw new Error(`Restore unsupported model changes before exporting lights: ${blockers.join(' ')}`);
-      if (emergencyVisualBaselineRef.current?.value !== current.visual) throw new Error('Other paint, texture or material edits are unsaved. Export those through Ready-to-Paint, reimport the saved files, then apply the light colors.');
-      if (await fingerprintVehicleGeometry(importedSurfaceParts) !== emergencyOriginalGeometryRef.current) throw new Error('The displayed geometry/UVs differ from the imported vehicle. Reimport the saved native model before editing lights.');
-      const blob = await exportEmergencyLights([...current.assets, ...current.meta], activeCustomYftName,
-        Object.entries(emergencyEdits).map(([id, color]) => ({ id, color })), emergencyInspection, emergencyShared, controller.signal, emergencyMatchShade, emergencyControls);
-      controller.signal.throwIfAborted();
-      const latest = emergencySceneRef.current;
-      if (latest.assets !== current.assets || latest.meta !== current.meta || latest.model !== current.model || latest.visual !== current.visual || latest.geometry !== current.geometry || latest.nativeState !== current.nativeState || latest.draft !== current.draft || latest.importBusy) throw new Error('The scene changed during validation. Export the current scene again.');
-      const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = 'emergency_lights_vehicle.zip'; link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-      setStatusMessage('Exported validated light colors/configuration and offline report. Apply over the complete original resource; FiveM runtime verification remains separate.');
-    } catch (error) { if (!controller.signal.aborted) setEmergencyError(error instanceof Error ? error.message : 'Light export failed.'); }
-    finally { if (!controller.signal.aborted) setEmergencyBusy(false); }
+      await applyVehicleUpdate('light changes', async (current, signal) => {
+        const blob = await exportEmergencyLights([...current.assets, ...current.meta], current.model!,
+          Object.entries(emergencyEdits).map(([id, color]) => ({ id, color })), inspection, emergencyShared,
+          signal, emergencyMatchShade, emergencyControls);
+        return new Uint8Array(await blob.arrayBuffer());
+      });
+      setEmergencyEdits({});
+      setEmergencyControls(EMPTY_EMERGENCY_CONTROLS);
+    } catch (error) {
+      setEmergencyError(error instanceof Error ? error.message : 'Could not apply the light changes.');
+    }
   };
 
   const handleExportFullVehicle = async () => {
-    if (!activeCustomYftName || emergencyBusy || emergencyScanning || isImporting) return;
+    if (!activeCustomYftName || emergencyBusy || emergencyScanning || isImporting || vehicleChangeInFlight.current) return;
     const current = emergencySceneRef.current;
-    const controller = new AbortController(); emergencyOperationRef.current?.abort(); emergencyOperationRef.current = controller;
+    const tracker = emergencyOpTrackerRef.current;
+    const op = tracker.begin();
     setEmergencyBusy(true); setEmergencyError('');
     try {
-      if (showAdvancedUv && uvEditPreview?.size) throw new Error('Save or cancel the UV draft before exporting the vehicle.');
+      if (nativeUvSession || uvEditPreview?.size) throw new Error('Save native UV changes through Ready-to-Paint before exporting the full vehicle.');
+      if (hasLightDraft || platePreview || liveryV1Preview) throw new Error('Apply or cancel the current preview before exporting the vehicle.');
+      if (emergencyVisualBaselineRef.current?.assets === current.assets && emergencyVisualBaselineRef.current.value !== current.visual) {
+        throw new Error('Save and reimport pending paint or material changes before exporting the full vehicle.');
+      }
       const blockers = getNativeExportBlockers(parts, importedSurfaceParts, materials, textureTransform, rigState);
       if (blockers.length) throw new Error(`Restore unsupported model changes before exporting: ${blockers.join(' ')}`);
-      const hasLightDraft = Object.keys(emergencyEdits).length > 0 || emergencyControls.edits.length > 0 || emergencyControls.bpm !== undefined;
-      if (hasLightDraft && emergencyVisualBaselineRef.current?.value !== current.visual) {
-        throw new Error('Other paint, texture or material edits are unsaved. Export those through Ready-to-Paint, reimport the saved files, then export the full vehicle with lights.');
-      }
       if (emergencyOriginalGeometryRef.current && await fingerprintVehicleGeometry(importedSurfaceParts) !== emergencyOriginalGeometryRef.current) {
         throw new Error('The displayed geometry/UVs differ from the imported vehicle. Reimport the saved native model before exporting.');
       }
@@ -2750,14 +3322,13 @@ export default function App() {
       const result = await exportFullVehicleResource(
         [...current.assets, ...current.meta],
         activeCustomYftName,
-        Object.entries(emergencyEdits).map(([id, color]) => ({ id, color })),
+        [],
         emergencyInspection,
-        emergencyShared,
-        controller.signal,
-        emergencyMatchShade,
-        emergencyControls
+        false,
+        op.controller.signal
       );
-      controller.signal.throwIfAborted();
+      op.controller.signal.throwIfAborted();
+      if (!tracker.isCurrent(op)) return;
       const latest = emergencySceneRef.current;
       if (latest.assets !== current.assets || latest.meta !== current.meta || latest.model !== current.model || latest.visual !== current.visual || latest.geometry !== current.geometry || latest.nativeState !== current.nativeState || latest.draft !== current.draft || latest.importBusy) {
         throw new Error('The scene changed during validation. Export the current vehicle again.');
@@ -2766,113 +3337,31 @@ export default function App() {
       const yftCount = current.assets.filter(a => /\.yft$/i.test(a.name)).length;
       const ytdCount = current.assets.filter(a => /\.ytd$/i.test(a.name)).length;
       const metaCount = current.meta.length;
+      setEmergencyError('');
       setStatusMessage(`Exported ${result.filename} (${yftCount} YFT, ${ytdCount} YTD, ${metaCount} META + fxmanifest.lua). FiveM runtime verification remains separate.`);
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (tracker.shouldReportError(op, error)) {
         const message = error instanceof Error ? error.message : 'Full vehicle export failed.';
         setEmergencyError(message);
         setStatusMessage(`Full vehicle export failed: ${message}`);
       }
     } finally {
-      if (!controller.signal.aborted) setEmergencyBusy(false);
+      if (tracker.isCurrent(op)) setEmergencyBusy(false);
+      tracker.release(op);
     }
   };
 
-  const handleConvertElsToNonEls = async (options: ElsConversionRequestOptions, action: 'preview' | 'download') => {
-    if (!emergencyInspection || !activeCustomYftName || emergencyBusy || emergencyScanning || isImporting) return;
-    const current = emergencySceneRef.current;
-    const controller = new AbortController(); emergencyOperationRef.current?.abort(); emergencyOperationRef.current = controller;
-    setEmergencyBusy(true); setEmergencyError('');
+  const handleConvertElsToNonEls = async (options: ElsConversionRequestOptions) => {
+    if (!emergencyInspection) return;
     try {
-      setStatusMessage(`Converting ${options.mappings.length} ELS extra(s) to Non-ELS sirens…`);
-      const result = await convertElsToNonEls(
-        [...current.assets, ...current.meta],
-        activeCustomYftName,
-        { ...options, fivemResourceLayout: action === 'download' },
-        controller.signal
-      );
-      controller.signal.throwIfAborted();
-      if (action === 'download') {
-        const blob = new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' });
-        const url = URL.createObjectURL(blob), link = document.createElement('a');
-        link.href = url; link.download = result.filename; link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-        setStatusMessage(`Downloaded ${result.filename} · Complete FiveM Non-ELS resource (stream/*.yft, stream/*.ytd, *.meta + fxmanifest.lua; FiveM runtime test separate).`);
-        return;
-      }
-
-      const unpacked = unzipSync(result.bytes);
-      const patchedYftEntries = Object.entries(unpacked).filter(([name]) => /\.yft$/i.test(name));
-      const patchedMetaEntries = Object.entries(unpacked).filter(([name]) => /\.meta$/i.test(name));
-      const activePatched = patchedYftEntries.find(([name]) => name.toLowerCase() === activeCustomYftName.toLowerCase());
-      if (!activePatched) throw new Error('Converted archive did not contain the active YFT model.');
-
-      // Update companion _hi.yft (if present) while preserving loaded YTD dictionaries intact.
-      const patchedByLower = new Map(patchedYftEntries.map(([name, bytes]) => [name.toLowerCase(), bytes]));
-      const updatedAssets: OriginalVehicleAsset[] = originalVehicleAssetsRef.current.map(asset => {
-        const replacement = patchedByLower.get(asset.name.toLowerCase());
-        return replacement ? { name: asset.name, buffer: replacement.slice().buffer } : asset;
-      });
-      const nextMeta: OriginalVehicleAsset[] = [
-        ...current.meta.filter(asset => !patchedMetaEntries.some(([name]) => name.toLowerCase() === asset.name.toLowerCase())),
-        ...patchedMetaEntries.map(([name, bytes]) => ({ name, buffer: bytes.slice().buffer })),
-      ];
-
-      // Capture current paint/YTD state before rebuilding the 3D scene from the patched YFT.
-      const prevYtdEntries = ytdEntries;
-      const prevActiveLiveryEntryId = activeLiveryEntryId;
-      const prevMaterials = materials;
-      const prevRigState = rigState;
-      const prevLiveryPreset = liveryPreset;
-      const prevPhotoshopLayers = photoshopLayers;
-      const prevStamps = stamps;
-      const prevSurfaceColorEdits = surfaceColorEdits;
-      const prevBinding = customTextureBinding;
-      const prevLiveryTarget = activeLiveryTextureTarget;
-      const prevTextureTransform = textureTransform;
-      const keptCount = Math.max(0, (emergencyInspection.elsExtras?.length || 0) - options.mappings.length);
-
-      setEmergencyPlaybackEnabled(false);
-      const patchedFile = new File([activePatched[1].slice().buffer], activeCustomYftName, { type: 'application/octet-stream' });
-
-      // Reload the patched YFT first (before updating preserved assets/meta so the inspection
-      // effect does not abort this worker import mid-flight), restoring loaded YTD textures intact.
-      nativeUvApplyingRef.current = true;
-      try {
-        await handleUploadSingleFile(patchedFile, controller.signal);
-        controller.signal.throwIfAborted();
-        setYtdEntries(prevYtdEntries);
-        setActiveLiveryEntryId(prevActiveLiveryEntryId);
-        setMaterials(prevMaterials);
-        setRigState(prevRigState);
-        setLiveryPreset(prevLiveryPreset);
-        setPhotoshopLayers(prevPhotoshopLayers);
-        setStamps(prevStamps);
-        setSurfaceColorEdits(prevSurfaceColorEdits);
-        restoreLiveryTexture(prevBinding);
-        setLiveryTextureTarget(prevLiveryTarget);
-        setTextureTransform(prevTextureTransform);
-        textureContextRef.current.entries = prevYtdEntries;
-        setTextureRevision(revision => revision + 1);
-      } finally {
-        nativeUvApplyingRef.current = false;
-      }
-
-      if (emergencyOperationRef.current === controller) emergencyOperationRef.current = null;
-      setRecentlyConvertedSirens(options.mappings.map(m => m.targetSiren));
-      setPreservedVehicleAssets(updatedAssets);
-      setEmergencyMetaAssets(nextMeta);
-      const targetSummary = options.mappings.length === 1
-        ? `${options.mappings[0].sourceBone} → siren${options.mappings[0].targetSiren}`
-        : `${options.mappings.length} ELS extras → siren${Math.min(...options.mappings.map(m => m.targetSiren))}..siren${Math.max(...options.mappings.map(m => m.targetSiren))}`;
-      setStatusMessage(
-        `Converted ${targetSummary}` +
-        `${keptCount ? ` · ${keptCount} extra(s) remaining` : ''}. Click "Turn lights on" to showcase!`
-      );
+      if (hasLightDraft) throw new Error('Apply or reset the changes in Lights before converting these extras.');
+      await applyVehicleUpdate('Non-ELS conversion', async (current, signal) => {
+        const result = await convertElsToNonEls([...current.assets, ...current.meta], current.model!,
+          { ...options, fivemResourceLayout: false }, signal);
+        return result.bytes;
+      }, options.mappings.map(mapping => mapping.targetSiren));
     } catch (error) {
-      if (!controller.signal.aborted) setEmergencyError(error instanceof Error ? error.message : 'ELS to Non-ELS conversion failed.');
-    } finally {
-      if (!controller.signal.aborted) setEmergencyBusy(false);
+      setEmergencyError(error instanceof Error ? error.message : 'ELS to Non-ELS conversion failed.');
     }
   };
 
@@ -2889,28 +3378,36 @@ export default function App() {
 
   const handleLoadNonElsShowcase = useCallback(async () => {
     if (!nonElsShowcase?.available || !nonElsShowcase.files?.length || isImporting || emergencyBusy) return;
+    const tracker = emergencyOpTrackerRef.current;
+    const op = tracker.begin();
     setEmergencyBusy(true);
     setEmergencyError('');
     try {
       setStatusMessage('Loading converted Non-ELS Mercedes (YFT + YTD + META)…');
       const fetchedFiles: File[] = [];
       for (const name of nonElsShowcase.files) {
-        const res = await fetch(`/api/demo/non-els-showcase/${encodeURIComponent(name)}`);
+        const res = await fetch(`/api/demo/non-els-showcase/${encodeURIComponent(name)}`, { signal: op.controller.signal });
         if (!res.ok) throw new Error(`Could not load showcase file ${name}`);
         const blob = await res.blob();
         fetchedFiles.push(new File([blob], name, { type: blob.type || 'application/octet-stream' }));
       }
+      if (!tracker.isCurrent(op)) return;
       setEmergencyBusy(false);
+      setEmergencyError('');
+      tracker.release(op);
       await handleUploadFiles(fetchedFiles);
       setStatusMessage('Loaded converted Danish police Mercedes E Klasse (Non-ELS: siren1..siren6 + extra_5 preserved). Click "Turn lights on" to showcase!');
     } catch (error) {
-      setEmergencyBusy(false);
-      setEmergencyError(error instanceof Error ? error.message : 'Failed to load Non-ELS showcase.');
+      if (tracker.isCurrent(op)) setEmergencyBusy(false);
+      if (tracker.shouldReportError(op, error)) setEmergencyError(error instanceof Error ? error.message : 'Failed to load Non-ELS showcase.');
+      tracker.release(op);
     }
   }, [nonElsShowcase, isImporting, emergencyBusy, handleUploadFiles]);
 
   const handleDownloadNonElsShowcaseZip = useCallback(async () => {
     if (!nonElsShowcase?.available || !nonElsShowcase.files?.length || isImporting || emergencyBusy) return;
+    const tracker = emergencyOpTrackerRef.current;
+    const op = tracker.begin();
     setEmergencyBusy(true);
     setEmergencyError('');
     try {
@@ -2918,7 +3415,7 @@ export default function App() {
       const allNames = [...nonElsShowcase.files, ...(nonElsShowcase.extraFiles || [])];
       const entries: Record<string, Uint8Array> = {};
       for (const name of allNames) {
-        const res = await fetch(`/api/demo/non-els-showcase/${encodeURIComponent(name)}`, { cache: 'no-store' });
+        const res = await fetch(`/api/demo/non-els-showcase/${encodeURIComponent(name)}`, { cache: 'no-store', signal: op.controller.signal });
         if (!res.ok) throw new Error(`Failed to fetch showcase asset ${name} (HTTP ${res.status}).`);
         const bytes = new Uint8Array(await res.arrayBuffer());
         if (/\.(yft|ytd)$/i.test(name)) {
@@ -2930,6 +3427,10 @@ export default function App() {
           entries[`mercedespoliti/${name}`] = bytes;
         }
       }
+      const models = new Map(allNames.filter(name => /\.yft$/i.test(name)).map(name => [name, entries[`mercedespoliti/stream/${name}`]]));
+      await markNativeModelsForDownload(models, op.controller.signal);
+      if (!tracker.isCurrent(op)) return;
+      for (const [name, bytes] of models) entries[`mercedespoliti/stream/${name}`] = bytes;
       const fxmanifest = `fx_version 'cerulean'\ngame 'gta5'\n\nfiles {\n  'vehicles.meta',\n  'carvariations.meta',\n  'carcols.meta',\n}\n\ndata_file 'VEHICLE_METADATA_FILE' 'vehicles.meta'\ndata_file 'CARCOLS_FILE' 'carcols.meta'\ndata_file 'VEHICLE_VARIATION_FILE' 'carvariations.meta'\n`;
       entries['mercedespoliti/fxmanifest.lua'] = strToU8(fxmanifest);
       const packed = zipSync(entries, { level: 0 });
@@ -2945,11 +3446,13 @@ export default function App() {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setEmergencyError('');
       setStatusMessage('Downloaded verified FiveM Non-ELS resource: mercedespoliti_non_els.zip (stream + meta + fxmanifest.lua)');
     } catch (error) {
-      setEmergencyError(error instanceof Error ? error.message : 'Failed to build Non-ELS ZIP.');
+      if (tracker.shouldReportError(op, error)) setEmergencyError(error instanceof Error ? error.message : 'Failed to build Non-ELS ZIP.');
     } finally {
-      setEmergencyBusy(false);
+      if (tracker.isCurrent(op)) setEmergencyBusy(false);
+      tracker.release(op);
     }
   }, [nonElsShowcase, isImporting, emergencyBusy]);
 
@@ -2965,6 +3468,9 @@ export default function App() {
   }, [nonElsShowcase, handleLoadNonElsShowcase]);
 
   const handleExportReadyToPaint = async (options: ReadyToPaintOptions, signal: AbortSignal) => {
+    if (vehicleChangeInFlight.current || hasLightDraft || platePreview || liveryV1Preview) {
+      throw new Error('Apply or cancel the current preview before exporting the vehicle.');
+    }
     if (Object.keys(emergencyEdits).length || emergencyControls.edits.length || emergencyControls.bpm !== undefined) throw new Error('Use "Export Full FiveM Vehicle ZIP" to include Emergency Light / Non-ELS changes, or reset light drafts before Ready-to-Paint export.');
     if (showAdvancedUv && uvEditPreview?.size) throw new Error('Save UV changes or cancel the draft before exporting the vehicle.');
     if (!activeCustomYftName || !uvLayoutAnalysis) throw new Error('Import a native vehicle first.');
@@ -2991,7 +3497,7 @@ export default function App() {
     const url = URL.createObjectURL(result.blob), link = document.createElement('a');
     link.href = url; link.download = result.filename; link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    setStatusMessage(`Exported ${result.filename} - ${nativeUvSession ? 'modified and validated' : 'original'} YFT, native YTD, PNG templates and offline validation report`);
+    setStatusMessage(`Exported ${result.filename} · SKYTOOL-marked YFT, native YTD, PNG templates and validation report.`);
   };
 
   const fiveMExportReadiness = React.useMemo(
@@ -3220,6 +3726,11 @@ export default function App() {
             <option value="UV_PAINT">Texture Paint</option>
           </select>
 
+          {(studioWorkspace === 'model' || studioWorkspace === 'livery') && (
+            <button type="button" aria-pressed={showPlateTool} title="Slovak license plates"
+              className={`rounded px-2 py-0.5 text-[10px] ${showPlateTool ? 'bg-[#4772B3] text-white' : 'bg-[#222] text-[#ccc] hover:bg-[#383838]'}`}
+              onClick={() => setPlateToolOpen(open => !open)}>EČV / ŠPZ</button>
+          )}
           {isStudioWorkspaceAvailable('livery') && studioWorkspace === 'livery' && <>
             <button type="button" aria-pressed={showAiStudioPanel} aria-label="Toggle livery tools" onClick={() => setShowAiStudioPanel(value => !value)} className={`rounded px-2 py-0.5 text-[10px] ${showAiStudioPanel ? 'bg-[#4772B3]/40 text-white' : 'text-[#AAA]'}`}>Livery tools</button>
             <button type="button" aria-label="Split 3D and UV view" aria-pressed={liveryUvSplit} onClick={() => setLiveryUvSplit(value => !value)} className={`rounded px-2 py-0.5 text-[10px] ${liveryUvSplit ? 'bg-[#4772B3]/40 text-white' : 'text-[#AAA]'}`}>Split UV</button>
@@ -3892,75 +4403,65 @@ export default function App() {
       {/* 3. MAIN AI LIVERY CREATIVE STUDIO & BLENDER SPLIT WORKSPACE           */}
       {/* ===================================================================== */}
       <main id="studio-workspace" data-workspace={studioWorkspace} data-legacy-workspace={activeWorkspace} aria-label={`${workspaceDefinition(studioWorkspace).label} workspace`} aria-labelledby={`workspace-tab-${studioWorkspace}`}
-        data-side-panels={Number(aiPanelVisible) + Number(showUvSplitEditor) + Number(!isRightDockCollapsed)}
-        style={{ '--workspace-side-limit': `${80 / Math.max(1, Number(aiPanelVisible) + Number(showUvSplitEditor) + Number(!isRightDockCollapsed))}%` } as React.CSSProperties}
+        data-side-panels={Number(aiPanelVisible || showPlateTool) + Number(showUvSplitEditor) + Number(!isRightDockCollapsed)}
+        style={{ '--workspace-side-limit': `${80 / Math.max(1, Number(aiPanelVisible || showPlateTool) + Number(showUvSplitEditor) + Number(!isRightDockCollapsed))}%` } as React.CSSProperties}
         className="flex-1 min-h-0 flex flex-col md:flex-row w-full overflow-hidden relative bg-[#3D3D3D]">
-        {/* Left Sidebar: Vehicles, AI Generate, References, Library, Layers (toggled via AI Livery Studio button) */}
-        <WorkspacePanel id="ai" label="Resize AI Studio panel" defaultWidth="330px" concealed={!aiPanelVisible}>
-          {isStudioWorkspaceAvailable('livery') && <AiLiveryLeftSidebar
-            activeTab={leftStudioTab}
-            onSelectTab={setLeftStudioTab}
-            vehicleName={activeCustomYftName || activePreset.yftFile}
-            activePreset={activePreset}
-            onSelectPreset={async (presetId) => {
-              const preset = VEHICLE_PRESETS.find((p) => p.id === presetId) || VEHICLE_PRESETS[0];
-              handleResetToDefaultCubeScene();
-              const buffer = createSampleUploadableYftBuffer(preset.yftFile.replace(/\.yft$/i, ''));
-              await handleUploadFiles([new File([buffer], preset.yftFile)]);
-              setMaterials(createInitialMaterials(preset));
-              setRigState(createInitialRigState(preset.id));
-              setLiveryPreset(preset.defaultLiveryPreset);
-              setTextureRevision((r) => r + 1);
-              setStatusMessage(`Switched studio vehicle preset to ${preset.name}`);
-            }}
-            parts={parts}
-            selectedPartId={selectedPartId}
-            onSelectPart={handleSelectPart}
-            selectedPanel={selectedPanel}
-            onSelectPanel={handleSelectPanelAndPart}
-            uvLayoutAnalysis={uvLayoutAnalysis}
-            onUploadFiles={handleUploadFiles}
-            onSimulateSampleYft={handleSimulateSampleYft}
-            aiPrompt={aiPrompt}
-            onChangeAiPrompt={setAiPrompt}
-            aiLoading={aiLoading}
-            onRunAiGenerate={handleRunAiGenerate}
-            variations={variations}
-            activeVariationIndex={activeVariationIndex}
-            onSelectVariation={handleSelectVariation}
-            retrievedReferences={retrievedReferences}
-            referenceAnalysis={referenceAnalysis}
-            referenceMode={referenceMode}
-            onChangeReferenceMode={setReferenceMode}
-            onRunReferenceAnalysis={handleRunReferenceAnalysis}
-            onApplyReferenceAnalysis={handleApplyReferenceAnalysis}
-            onApplyLibraryEntry={handleApplyLibraryEntry}
-            onUseLibraryEntryAsPrompt={(entry) => {
-              const newPrompt = `Generate a ${entry.title} livery for this vehicle (${entry.agency}) using ${entry.colorPalette.map((c) => c.name).join(', ')}.`;
-              setAiPrompt(newPrompt);
-              setLeftStudioTab('ai_generate');
-              handleRunAiGenerate(newPrompt);
-            }}
-            photoshopLayers={photoshopLayers}
-            onUpdatePhotoshopLayers={(layers, desc) => {
-              clearCustomTexture();
-              setLiveryPreset('custom_painted');
-              setPhotoshopLayers(layers);
-              setTextureRevision((r) => r + 1);
-              const primaryMat = materials.mat_paint_primary || Object.values(materials)[0];
-              pushEditorSnapshot(desc || 'Layer Edit', desc || 'Updated livery layers', {
-                layers,
-                baseCoatHex: primaryMat.baseColor,
-                secondaryCoatHex: primaryMat.secondaryColor,
-                pearlescentHex: primaryMat.pearlescentColor,
-                metalness: primaryMat.metalness,
-                roughness: primaryMat.roughness,
-                textureTransform,
-              });
-            }}
-            onOpenUvPaintStudio={() => handleSelectWorkspace('Texture Paint')}
-          />}
-          </WorkspacePanel>
+        {/* Left Sidebar: Livery Studio V1 */}
+        <WorkspacePanel id="ai" label={showPlateTool ? 'Resize license plate panel' : 'Resize Livery Studio panel'} defaultWidth="340px" concealed={!aiPanelVisible && !showPlateTool}>
+          {showPlateTool ? (
+            <LicensePlatePanel model={plateModel} assets={plateAssets}
+              onClose={() => setPlateToolOpen(false)} onImport={() => topBarFileInputRef.current?.click()}
+              onPreview={updatePlatePreview} onView={framePlateSide} onPick={selectPlateSurface} previewError={platePreviewError}
+              blocker={isImporting ? 'Wait for the vehicle to finish loading.' : nativeUvSession || uvEditPreview?.size || liveryV1Preview
+                ? 'Finish and reimport the saved UV or livery changes before installing the plates.'
+                : plateModel && getNativeExportBlockers(parts, importedSurfaceParts, materials, textureTransform, rigState).length
+                  ? 'Restore the original model and transforms before fitting the plates.' : ''}
+              onApply={handleApplyPlates} onExportVehicle={handleExportFullVehicle} vehicleBusy={emergencyBusy || emergencyScanning || isImporting}
+            />
+          ) : isStudioWorkspaceAvailable('livery') && (
+            <LiveryStudioV1Panel
+              vehicleFilename={activeCustomYftName}
+              validation={liveryV1Validation}
+              availableTargets={liveryV1AvailableTargets}
+              activeTarget={activeLiveryTextureTarget}
+              onSelectTarget={handleSelectLiveryTextureTarget}
+              onImportVehicle={() => topBarFileInputRef.current?.click()}
+              captures={liveryV1Captures}
+              identity={liveryV1Identity}
+              identifying={liveryV1Identifying}
+              onIdentifyVehicle={() => { void handleIdentifyLiveryVehicle(); }}
+              onUpdateIdentity={handleUpdateLiveryV1Identity}
+              prompt={liveryV1Prompt}
+              onChangePrompt={setLiveryV1Prompt}
+              references={liveryV1References}
+              onChangeReferences={handleLiveryV1References}
+              alignedPhotoWrap={activeCustomYftName && (
+                <AlignedPhotoWrap
+                  model={activeCustomYftName} assets={originalVehicleAssets}
+                  photos={liveryV1References.photos} prompt={liveryV1Prompt}
+                  disabled={isImporting || liveryV1Identifying || liveryV1Generating || Boolean(liveryV1BakingConceptId) || Boolean(liveryV1Preview) || Boolean(uvEditPreview?.size)}
+                  onBusyChange={setPhotoWrapBusy}
+                  onStart={() => setLiveryV1Error('')}
+                  onOpen={(files) => handleUploadFiles(files, { strict: true, photoWrapTransition: true })}
+                />
+              )}
+              generating={liveryV1Generating}
+              photoWrapBusy={photoWrapBusy}
+              onGenerateConcepts={() => { void handleGenerateLiveryV1Concepts(); }}
+              onCancelGeneration={cancelLiveryV1Generation}
+              concepts={liveryV1Concepts}
+              conceptSource={liveryV1ConceptSource}
+              previewConceptId={liveryV1Preview?.concept.id ?? null}
+              bakingConceptId={liveryV1BakingConceptId}
+              previewWarnings={liveryV1PreviewWarnings}
+              hasPendingPreview={Boolean(liveryV1Preview)}
+              onPreviewConcept={(concept) => { void handlePreviewLiveryV1Concept(concept); }}
+              onApplyPreview={handleApplyLiveryV1Preview}
+              onCancelPreview={handleCancelLiveryV1Preview}
+              error={liveryV1Error}
+            />
+          )}
+        </WorkspacePanel>
 
         {/* Optional Split: 2D UV / Image & Texture Paint Editor */}
         <WorkspacePanel id="uv" label="Resize UV editor" defaultWidth="30%" concealed={!showUvSplitEditor}>
@@ -3995,13 +4496,21 @@ export default function App() {
         <div data-testid="workspace-viewport" className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
           <ViewportFrame aspect={showPhotoshooting ? photoDimensions(photoSettings).width / photoDimensions(photoSettings).height : null}>
           <Viewport3D
+            platePreview={showPlateTool ? platePreview : null}
+            plateCameraRequest={showPlateTool ? plateCameraRequest : null}
+            onPickPlateSurface={showPlateTool && platePicking ? pickPlateSurface : undefined}
+            onPlatePreviewError={setPlatePreviewError}
             photoSettings={showPhotoshooting ? photoSettings : null} photoCameraRequest={photoCameraRequest} photoCaptureRequest={photoCaptureRequest}
             offlinePhotoRequest={offlinePhotoRequest}
+            liveryCaptureRequest={liveryCaptureRequest}
             onPhotoComplete={error => { setPhotoBusy(false); setPhotoError(error || ''); setPhotoMessage(error ? '' : 'Photo saved.'); }}
             emergencyPlaybackEnabled={(showPhotoshooting ? photoSettings.beacons : showEmergencyLights && emergencyPlaybackEnabled) && !emergencyScanning && !emergencyBusy && !isImporting} emergencyPlaybackMode={showPhotoshooting ? 'steady' : emergencyPlaybackMode}
             emergencyPlaybackStrength={showPhotoshooting ? photoSettings.beaconStrength : emergencyPlaybackStrength}
             emergencyControls={emergencyControls}
             emergencyLights={emergencyLights} emergencyEdits={emergencyEdits} emergencySelected={!showPhotoshooting && showEmergencyLights ? emergencySelected : []} emergencyMatchShade={emergencyMatchShade}
+            elsExtraPreview={showEmergencyLights && emergencyInspection && !emergencyScanning && !emergencyBusy && !isImporting ? elsExtraPreview : null}
+            elsExtraCandidates={showEmergencyLights && !emergencyScanning && !emergencyBusy && !isImporting ? emergencyInspection?.elsExtras : undefined}
+            onPickElsExtra={showEmergencyLights ? handleViewportElsPick : undefined}
             onSelectEmergencyPart={!showPhotoshooting && showEmergencyLights ? handleEmergencyPick : undefined}
             uvEditPreview={showAdvancedUv ? uvEditPreview : null}
             uvEditSelection={showUvSplitEditor && showAdvancedUv ? uvEditSelection : null}
@@ -4028,7 +4537,9 @@ export default function App() {
             customTextureBinding={customTextureBinding}
             activeLiveryTextureTarget={activeLiveryTextureTarget}
             textureTransform={textureTransform}
+            liveryStudioPreview={liveryV1Preview}
             uvLayoutAnalysis={uvLayoutAnalysis}
+            showBodyUvTemplates={showUvSplitEditor && !showAdvancedUv}
             customPartGeometries={customPartGeometries}
             geometryRevision={geometryRevision}
             importedGlbFile={importedGlbFile}
@@ -4038,6 +4549,7 @@ export default function App() {
             onSelectPanel={showPhotoshooting ? undefined : setSelectedPanel}
             onSelectUvIsland={showPhotoshooting ? undefined : (id) => {
               setSelectedUvIslandId(id);
+              if (showUvSplitEditor && !showAdvancedUv && uvLayoutAnalysis?.bodyUvTemplates) return;
               const target = uvLayoutAnalysis?.boneIslands?.find((island) => island.id === id)?.textureTarget;
               if (target && target !== activeLiveryTextureTarget) {
                 handleSelectLiveryTextureTarget(target);
@@ -4305,9 +4817,12 @@ export default function App() {
         {/* Right: Outliner + Properties Editor + FiveM Export Readiness Validator */}
         <WorkspacePanel id="properties" label="Resize Outliner and Properties panel" defaultWidth="360px" side="right" concealed={isRightDockCollapsed}>
             <BlenderRightOutlinerAndProperties
-              workspace={studioWorkspace}
               allowedProperties={workspaceDefinition(studioWorkspace).properties}
               contextContent={<>
+                {studioWorkspace === 'extras' && (
+                  <VehicleExtrasPanel model={activeCustomYftName} busy={isImporting}
+                    parts={parts} geometries={customPartGeometries} onVisibilityChange={handleSetPartsVisibility} />
+                )}
                 <div className="flex-1 min-w-0 min-h-0 h-full" style={{ display: showEmergencyLights ? undefined : 'none' }}>
           <EmergencyLightsPanel inspection={emergencyInspection} lights={emergencyLights} selected={emergencySelected} edits={emergencyEdits}
             metaFiles={emergencyMetaAssets.map(a => a.name)}
@@ -4315,6 +4830,8 @@ export default function App() {
             elsVcf={elsVcfAsset}
             onRemoveElsVcf={() => setElsVcfAsset(null)}
             onConvertEls={handleConvertElsToNonEls}
+            onPreviewElsExtras={setElsExtraPreview}
+            viewportElsPick={viewportElsPick} onViewportElsPickHandled={handleViewportElsPickHandled}
             convertedSirens={recentlyConvertedSirens}
             onStatusMessage={setStatusMessage}
             nonElsShowcase={nonElsShowcase}
@@ -4326,7 +4843,7 @@ export default function App() {
             matchShade={emergencyMatchShade} onMatchShade={setEmergencyMatchShade}
             scanning={emergencyScanning} busy={emergencyBusy || isImporting} error={emergencyError} model={activeCustomYftName} acknowledgeShared={emergencyShared}
             onAcknowledgeShared={setEmergencyShared} onSelect={ids => { setEmergencySelected(ids); const partId = emergencyLights.find(l => ids.includes(l.id))?.partIds?.[0]; if (partId) setSelectedPartId(partId); }}
-            onApply={handleEmergencyApply} onReset={() => { setEmergencyEdits({}); setEmergencyControls(EMPTY_EMERGENCY_CONTROLS); setEmergencyError(''); }} onExport={handleEmergencyExport} onExportFullVehicle={handleExportFullVehicle}
+            onApply={handleEmergencyApply} onReset={() => { setEmergencyEdits({}); setEmergencyControls(EMPTY_EMERGENCY_CONTROLS); setEmergencyError(''); }} onApplyChanges={handleApplyLightChanges} onExportFullVehicle={handleExportFullVehicle}
             onClose={() => handleSelectStudioWorkspace(previousWorkspace.current === 'lights' ? 'model' : previousWorkspace.current)} onImport={() => topBarFileInputRef.current?.click()} onRescan={() => setEmergencyScanRevision(value => value + 1)} />
                 </div>
                 <div className="flex-1 min-w-0 min-h-0 h-full" style={{ display: showPhotoshooting ? undefined : 'none' }}>
@@ -4461,36 +4978,14 @@ export default function App() {
                 <FiveMExportValidatorCard
                   readiness={fiveMExportReadiness}
                   onTriggerExport={handleTriggerExport}
-                  onDownloadOriginalYft={handleDownloadOriginalYft}
+                  onDownloadSourceYft={handleDownloadSourceYft}
                 />
               </details>
             )}
           </WorkspacePanel>
       </main>
 
-      {/* ===================================================================== */}
-      {/* 4. BOTTOM AI PROMPT, CONVERSATIONAL EDITING ASSISTANT & UNDO/REDO BAR */}
-      {/* ===================================================================== */}
-      {aiPanelVisible && (
-        <AiStudioBottomBar
-          commandInput={commandInput}
-          onChangeCommandInput={setCommandInput}
-          onRunEditCommand={handleRunConversationalEdit}
-          onRunAiGenerate={(promptText) => {
-            if (promptText) setAiPrompt(promptText);
-            handleRunAiGenerate(promptText);
-          }}
-          aiLoading={aiLoading}
-          lastAssistantFeedback={lastAssistantFeedback}
-          historyStack={historyStack}
-          historyIndex={historyIndex}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          variations={variations}
-          activeVariationIndex={activeVariationIndex}
-          onSelectVariation={handleSelectVariation}
-        />
-      )}
+      {/* Legacy AiStudioBottomBar remains permanently disabled; Livery Studio V1 uses inline Generate / Preview / Apply / Cancel controls. */}
 
       {/* ===================================================================== */}
       {/* 4. BLENDER BOTTOM STATUS BAR (#181818)                                */}
@@ -4519,26 +5014,51 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
+          {lastImportedSummary?.exportMark && (
+            <span data-testid="model-export-provenance" title="SKYTOOL mark embedded in the native model" className="text-[#aaa]">
+              {lastImportedSummary.exportMark}
+            </span>
+          )}
           <span className="hidden lg:inline">
             Objects: {parts.filter((p) => p.visible).length}/{parts.length}
           </span>
           <span className="hidden xl:inline">Verts: {totalVerts.toLocaleString()}</span>
           <span className="hidden md:inline">Tris: {totalTris.toLocaleString()}</span>
           {!!uvEditPreview?.size && <button type="button" onClick={() => handleSelectStudioWorkspace('uv')} title="Return to unsaved native UV changes" className="text-[#E5B567] hover:text-white text-[10px]">Unsaved UV</button>}
+          {plateModel && (
+            <button type="button" aria-label="Undo vehicle change" title={canUndoVehicleChange ? `Undo ${lastAppliedVehicleChange?.label}` : 'Undo vehicle change'}
+              disabled={!canUndoVehicleChange || emergencyBusy || emergencyScanning || isImporting}
+              onClick={() => void handleUndoVehicleChange()}
+              className="rounded border border-[#454545] p-1.5 text-[#ddd] hover:bg-[#404040] disabled:opacity-40">
+              <Undo2 size={15} />
+            </button>
+          )}
           <div data-testid="studio-export-actions" className="relative flex items-center font-sans">
-            <button type="button" data-testid="open-ready-paint-export" aria-label="Export Ready-to-Paint" title="Export vehicle — native Ready-to-Paint" disabled={isImporting || photoBusy} onClick={() => { setExportMenuOpen(false); setShowReadyToPaintExport(true); }} className="flex items-center gap-2 rounded-l bg-[#4772B3] hover:bg-[#5684C4] text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-40"><Download size={13} /><span>Export vehicle</span></button>
+            <button type="button" data-testid={canUndoVehicleChange ? 'export-applied-vehicle' : 'open-ready-paint-export'}
+              aria-label={canUndoVehicleChange ? 'Export applied vehicle' : 'Export Ready-to-Paint'}
+              title={hasLightDraft || platePreview ? 'Apply or cancel the preview before exporting.' : 'Export vehicle'}
+              disabled={isImporting || photoBusy || emergencyBusy || (canUndoVehicleChange && emergencyScanning) || hasLightDraft || Boolean(platePreview)}
+              onClick={() => {
+                setExportMenuOpen(false);
+                if (canUndoVehicleChange) void handleExportFullVehicle();
+                else setShowReadyToPaintExport(true);
+              }}
+              className="flex items-center gap-2 rounded-l bg-[#4772B3] hover:bg-[#5684C4] text-white px-3 py-1.5 text-[11px] font-semibold disabled:opacity-40"><Download size={13} /><span>Export vehicle</span></button>
             <button type="button" aria-label="More export formats" aria-expanded={exportMenuOpen} onClick={() => { setFileMenuOpen(false); setExportMenuOpen(value => !value); }} disabled={isImporting || photoBusy} className="rounded-r border-l border-[#7193C5] bg-[#4772B3] hover:bg-[#5684C4] text-white px-1.5 py-1.5 disabled:opacity-40"><ChevronDown size={16} /></button>
             {exportMenuOpen && <div role="menu" aria-label="Export formats" className="absolute bottom-full right-0 mb-2 w-72 bg-[#282828] border border-[#484848] rounded shadow-2xl py-1 text-[11px]">
               <button
                 type="button"
                 role="menuitem"
                 data-testid="menu-export-full-vehicle"
-                disabled={!activeCustomYftName || emergencyBusy || emergencyScanning || isImporting}
+                disabled={!activeCustomYftName || emergencyBusy || emergencyScanning || isImporting || hasLightDraft || Boolean(platePreview)}
                 onClick={() => { setExportMenuOpen(false); void handleExportFullVehicle(); }}
                 className="w-full text-left px-3 py-2 hover:bg-[#4772B3] disabled:opacity-40 font-semibold text-white flex items-center justify-between gap-2"
               >
                 <span>Export Full FiveM Vehicle (YFT + YTD + META)</span>
               </button>
+              {canUndoVehicleChange && <button type="button" role="menuitem" className="w-full text-left px-3 py-2 hover:bg-[#4772B3] disabled:opacity-40"
+                disabled={emergencyBusy || hasLightDraft || Boolean(platePreview)}
+                onClick={() => { setExportMenuOpen(false); setShowReadyToPaintExport(true); }}>Export Ready-to-Paint</button>}
               <div className="my-1 border-t border-[#3D3D3D]" />
               {([
                 ['glb', 'Export Binary glTF (.glb)'], ['obj', 'Export Wavefront (.obj)'], ['yft_xml', 'Export CodeWalker (.yft.xml)'], ['ytd_png', 'Save Livery Texture (.png)'], ['dds', 'Export Livery Texture (.dds)'],
@@ -4554,7 +5074,8 @@ export default function App() {
         editedSurfaceTargets={Object.keys(surfaceColorEdits)}
         assets={originalVehicleAssets}
         activeTarget={activeLiveryTextureTarget}
-        hasEmergencyDrafts={Object.keys(emergencyEdits).length > 0 || emergencyControls.edits.length > 0 || emergencyControls.bpm !== undefined}
+        hasAppliedVehicleChanges={canUndoVehicleChange}
+        hasPendingPreview={hasLightDraft || Boolean(platePreview || liveryV1Preview)}
         metaCount={emergencyMetaAssets.length}
         onExportFullVehicle={() => { void handleExportFullVehicle(); }}
         onClose={() => setShowReadyToPaintExport(false)}

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect as baseExpect } from '@playwright/test';
-import { unzipSync, strFromU8 } from 'fflate';
+import { strFromU8 } from 'fflate';
+import { applyAndDownloadLightChanges } from './verify-applied-light-export';
+import { assertNativeExportMark } from './assert-native-export-mark';
 import { vehicleAssetKey } from '../src/utils/readyToPaint.ts';
 
 const inputs = process.argv.slice(2);
@@ -119,12 +121,12 @@ try {
   console.log('Imported actual model; testing META preview and native export.');
   const materialsBeforeMeta = await page.evaluate(() => (globalThis as any).__emergencyVerification.materials());
   await editor.getByRole('button', { name: 'Blue', exact: true }).click();
-  await editor.getByRole('button', { name: 'Apply to selected', exact: true }).click();
+  await editor.getByRole('button', { name: 'Preview color on selected lights', exact: true }).click();
   await expect(editor.locator('[aria-label="Color #0000FF"]')).not.toHaveCount(0);
   assert.deepEqual(await page.evaluate(() => (globalThis as any).__emergencyVerification.materials()), materialsBeforeMeta, 'META-only preview falsely replaced surface materials.');
   console.log('META color drafts preserved surface materials; no marker circles are drawn.');
-  await editor.getByRole('button', { name: 'Reset colors', exact: true }).click();
-  await expect(editor.getByRole('button', { name: 'Export light changes', exact: true })).toBeDisabled();
+  await editor.getByRole('button', { name: 'Reset preview', exact: true }).click();
+  await expect(editor.getByRole('button', { name: 'Apply light changes', exact: true })).toBeDisabled();
   await one.uncheck(); await two.uncheck();
   const freshPicks = await page.evaluate(() => (globalThis as any).__emergencyVerification.visiblePicks());
   const pointerSelectionTested = freshPicks.length >= 2;
@@ -141,21 +143,23 @@ try {
   for (const label of checkedLabels) {
     if (label !== `Select Corona / Siren ${numbers[0]}` && label !== `Select Corona / Siren ${numbers[1]}`) await editor.getByRole('checkbox', { name: label!, exact: true }).uncheck();
   }
-  await editor.getByRole('button', { name: 'Apply to selected', exact: true }).click();
-  const downloadEvent = page.waitForEvent('download');
-  await editor.getByRole('button', { name: 'Export light changes', exact: true }).click();
-  const download = await downloadEvent; const zipPath = path.join(destination, download.suggestedFilename()); await download.saveAs(zipPath);
-  const exported = unzipSync(new Uint8Array(await readFile(zipPath)));
+  await editor.getByRole('button', { name: 'Preview color on selected lights', exact: true }).click();
+  const zipPath = path.join(destination, 'applied-light-colors.zip');
+  const { assets: exported } = await applyAndDownloadLightChanges(page, editor, zipPath);
   let index = 0;
   assert.equal(strFromU8(exported['fixture_carcols.meta']), cols.replace(/0xFFFF0000/g, value => numbers.includes(++index) ? '0xFF0000FF' : value));
-  for (const upload of uploads) assert.deepEqual(exported[upload.name], new Uint8Array(upload.buffer), 'META color edit changed an original native companion.');
+  for (const upload of uploads) {
+    if (/\.yft$/i.test(upload.name)) await assertNativeExportMark(upload.buffer, exported[upload.name]);
+    else assert.deepEqual(exported[upload.name], new Uint8Array(upload.buffer));
+  }
   if (inputs.some(p => /rav4pz\.yft$/i.test(p))) {
-    await editor.getByRole('button', { name: 'Reset colors', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo vehicle change' }).click();
+    await expect(page.getByTestId('studio-status')).toContainText('Undid light changes.');
     const originalAppearance = await page.evaluate(() => (globalThis as any).__emergencyVerification.appearance());
     assert.ok(originalAppearance.some((m: any) => m.red > 100), 'Actual lens source has no observed red pixels.');
     await editor.getByRole('button', { name: 'Select red lights + appearance', exact: true }).click();
     await editor.getByRole('checkbox', { name: 'I understand this changes every listed shared user.' }).check();
-    await editor.getByRole('button', { name: 'Apply to selected', exact: true }).click();
+    await editor.getByRole('button', { name: 'Preview color on selected lights', exact: true }).click();
     await writeFile(path.join(destination, 'preview-debug.json'), JSON.stringify(await page.evaluate(() => ({ inputs:(globalThis as any).__lightPreviewInputs,
       meshes:(globalThis as any).__lightPreviewMeshes(), appearance:(globalThis as any).__emergencyVerification.appearance() })), null, 2));
     await expect.poll(async () => {
@@ -183,14 +187,12 @@ try {
       return state.length > 0 && state.every((m: any) => JSON.stringify(m.referenceSample) === JSON.stringify(m.convertedSample));
     }).toBe(true);
     console.log('Actual lens DataTexture has zero red pixels; testing YTD download.');
-    const appearanceDownload = page.waitForEvent('download');
-    await editor.getByRole('button', { name: 'Export light changes', exact: true }).click();
-    const nativeDownload = await appearanceDownload; const nativePath = path.join(destination, 'actual-appearance.zip'); await nativeDownload.saveAs(nativePath);
-    const actualFiles = unzipSync(new Uint8Array(await readFile(nativePath)));
+    const nativePath = path.join(destination, 'actual-appearance.zip');
+    const { assets: actualFiles, validatedPatch } = await applyAndDownloadLightChanges(page, editor, nativePath);
     const ytd = uploads.find(f => /\.ytd$/i.test(f.name))!;
     assert.notDeepEqual(actualFiles[ytd.name], new Uint8Array(ytd.buffer), 'Appearance export retained original YTD.');
-    for (const file of uploads.filter(f => /\.yft$/i.test(f.name))) assert.deepEqual(actualFiles[file.name], new Uint8Array(file.buffer));
-    const actualReport = JSON.parse(strFromU8(actualFiles['emergency-lights-report.json']));
+    for (const file of uploads.filter(f => /\.yft$/i.test(f.name))) await assertNativeExportMark(file.buffer, actualFiles[file.name]);
+    const actualReport = JSON.parse(strFromU8(validatedPatch['emergency-lights-report.json']));
     assert.equal(actualReport.colorMode, 'match_shade_and_brightness');
     assert.ok(actualReport.changes.some((c: any) => c.texture === 'elektra_lsn' && c.shadeMatch?.color === '#2151DE'));
     assert.ok(actualReport.changes.some((c: any) => c.texture === 'elektra_lsn' && c.sourcePixelsAfter === 0));

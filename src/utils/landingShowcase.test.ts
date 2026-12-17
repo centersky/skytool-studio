@@ -4,6 +4,8 @@ import {
   HERO_STAGE_MODES,
   SHOWCASE_FEATURES,
   SIREN_DEMO_PATTERNS,
+  computeHeroParallaxLayers,
+  computeHeroScrollFactor,
   computeTiltTransform,
   computeScrollProgress,
   sampleBeaconLightState,
@@ -22,6 +24,34 @@ test('computeTiltTransform bounds extreme pointer inputs and centers spotlights 
   const safeNaN = computeTiltTransform(Number.NaN, Number.POSITIVE_INFINITY, 3.5);
   assert.equal(safeNaN.spotX, 50);
   assert.equal(safeNaN.spotY, 50);
+});
+
+test('computeHeroParallaxLayers separates depth planes cleanly and guards non-finite inputs', () => {
+  const centered = computeHeroParallaxLayers(0, 0);
+  assert.equal(centered.backX, 0);
+  assert.equal(centered.stageRotateY, 0);
+  assert.equal(centered.primaryCardX, 0);
+  assert.equal(centered.spotX, 50);
+
+  const rightBottom = computeHeroParallaxLayers(2, 2);
+  assert.ok(rightBottom.backX < 0, 'background plane should counter-shift opposite pointer');
+  assert.ok(rightBottom.primaryCardX > 0, 'foreground card should lead pointer direction');
+  assert.ok(Math.abs(rightBottom.primaryCardX) > Math.abs(rightBottom.secondaryCardX));
+  assert.equal(rightBottom.spotX, 100);
+  assert.equal(rightBottom.spotY, 100);
+
+  const safe = computeHeroParallaxLayers(Number.NaN, Number.NEGATIVE_INFINITY);
+  assert.equal(safe.backX, 0);
+  assert.equal(safe.primaryCardY, 0);
+});
+
+test('computeHeroScrollFactor smoothly clamps hero handoff progress in [0, 1]', () => {
+  assert.equal(computeHeroScrollFactor(0, 800), 0);
+  assert.equal(computeHeroScrollFactor(-40, 800), 0);
+  assert.equal(computeHeroScrollFactor(0, 0), 0);
+  const mid = computeHeroScrollFactor(340, 800);
+  assert.equal(mid, 0.5);
+  assert.equal(computeHeroScrollFactor(1400, 800), 1);
 });
 
 test('computeScrollProgress clamps cleanly across empty and overflowing scroll heights', () => {
@@ -57,11 +87,14 @@ test('interpolateSplit eases smoothly between comparison boundaries without over
   assert.equal(interpolateSplit(10, 90, 2), 90);
 });
 
-test('showcase configuration keeps valid hotspot coordinates and real landing images', () => {
+test('showcase configuration keeps valid hotspot coordinates, real landing images, and detail crops', () => {
   assert.equal(HERO_STAGE_MODES.length, 4);
   assert.equal(HERO_STAGE_MODES[0].id, 'photoshoot');
   for (const mode of HERO_STAGE_MODES) {
     assert.ok(mode.image.endsWith('.jpg'), `${mode.id} should reference a real workspace capture`);
+    assert.ok(mode.primaryDetail.image.endsWith('.jpg'));
+    assert.ok(mode.secondaryDetail.image.endsWith('.jpg'));
+    assert.notEqual(mode.primaryDetail.targetModeId, mode.id, 'primary detail card should showcase a complementary workspace');
   }
   for (const feature of SHOWCASE_FEATURES) {
     assert.ok(feature.hotspots.length >= 2, `${feature.id} should define interactive hotspots`);

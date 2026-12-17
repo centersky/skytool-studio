@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Download, Lightbulb, Power, RotateCcw, Sliders, Sparkles, Wand2, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Lightbulb, Power, RotateCcw, Sliders, Sparkles, Wand2, X } from 'lucide-react';
 import { emergencyPlaybackLights, type EmergencyPlaybackMode } from '../utils/emergencyPlayback';
 import { EMERGENCY_COLORS, colorFamily, colorRgb, type EmergencyInspection, type EmergencyLight } from '../utils/emergencyLights';
 import { EmergencyPatternControls } from './EmergencyPatternControls';
@@ -19,22 +19,24 @@ import {
 import { ResizableSection } from './ResizablePanels';
 import { StudioSlider } from './StudioSlider';
 import { ElsToNonElsConverterSection } from './ElsToNonElsConverterSection';
-import type { ElsVcfParsed } from '../utils/elsToNonEls';
+import type { ElsExtraCandidate, ElsExtraPickRequest, ElsExtraPreview, ElsVcfParsed } from '../utils/elsToNonEls';
 import type { ElsConversionRequestOptions } from '../utils/emergencyLightsClient';
 
 type LightsPanelTab = 'lights' | 'presets' | 'patterns' | 'convert';
+const EMPTY_ELS_EXTRAS: ElsExtraCandidate[] = [];
 
 export function EmergencyLightsPanel({ inspection, lights, selected, edits, scanning, busy, error, model, acknowledgeShared, matchShade,
-  onAcknowledgeShared, onMatchShade, onSelect, onApply, onReset, onExport, onExportFullVehicle, onClose, onImport, onRescan,
+  onAcknowledgeShared, onMatchShade, onSelect, onApply, onReset, onApplyChanges, onExportFullVehicle, onClose, onImport, onRescan,
   playbackEnabled, playbackMode, playbackStrength, onPlaybackEnabled, onPlaybackMode, onPlaybackStrength,
   controls, onControls, onSaveConfiguration, onLoadConfiguration, metaFiles = [], onRemoveMetaFile,
-  elsVcf = null, onRemoveElsVcf, onConvertEls, convertedSirens = [], onStatusMessage,
+  elsVcf = null, onRemoveElsVcf, onConvertEls, onPreviewElsExtras, convertedSirens = [], onStatusMessage,
+  viewportElsPick, onViewportElsPickHandled,
   nonElsShowcase = null, onLoadNonElsShowcase, onDownloadNonElsShowcaseZip }: {
   inspection: EmergencyInspection | null; lights: EmergencyLight[]; selected: string[]; edits: Record<string, string>;
   scanning: boolean; busy: boolean; error: string; model: string | null; acknowledgeShared: boolean;
   matchShade: boolean; onMatchShade: (value: boolean) => void;
   onAcknowledgeShared: (value: boolean) => void; onSelect: (ids: string[]) => void;
-  onApply: (color: string) => void; onReset: () => void; onExport: () => void; onExportFullVehicle?: () => void;
+  onApply: (color: string) => void; onReset: () => void; onApplyChanges: () => void; onExportFullVehicle?: () => void;
   onClose: () => void; onImport: () => void; onRescan: () => void;
   playbackEnabled: boolean; playbackMode: EmergencyPlaybackMode;
   onPlaybackEnabled: (enabled: boolean) => void; onPlaybackMode: (mode: EmergencyPlaybackMode) => void;
@@ -44,7 +46,10 @@ export function EmergencyLightsPanel({ inspection, lights, selected, edits, scan
   metaFiles?: string[]; onRemoveMetaFile?: (name: string) => void;
   elsVcf?: { name: string; parsed: ElsVcfParsed } | null;
   onRemoveElsVcf?: () => void;
-  onConvertEls?: (options: ElsConversionRequestOptions, action: 'preview' | 'download') => void;
+  onConvertEls?: (options: ElsConversionRequestOptions) => void;
+  onPreviewElsExtras?: (extras: ElsExtraPreview[]) => void;
+  viewportElsPick?: ElsExtraPickRequest | null;
+  onViewportElsPickHandled?: (request: ElsExtraPickRequest) => void;
   convertedSirens?: number[];
   onStatusMessage?: (message: string) => void;
   nonElsShowcase?: { available: boolean; title?: string; subtitle?: string; files?: string[]; extraFiles?: string[]; zipUrl?: string } | null;
@@ -62,11 +67,13 @@ export function EmergencyLightsPanel({ inspection, lights, selected, edits, scan
   const disabled = busy || scanning;
   const previewLights = emergencyPlaybackLights(lights);
   const sirenLights = useMemo(() => lights.filter(l => l.kind === 'siren'), [lights]);
+  const occupiedSirenSlots = useMemo(() => sirenLights.flatMap(light => light.sirenIndex ? [light.sirenIndex] : []), [sirenLights]);
   const editableSirens = useMemo(() => sirenLights.filter(l => l.configuration?.editable), [sirenLights]);
   const controlDraft = controls.edits.length > 0 || controls.bpm !== undefined;
   const groups = [...new Set(lights.flatMap(light => light.configuration?.group === undefined ? [] : [light.configuration.group]))].sort((a, b) => a - b);
   const sharedDraft = controlDraft && (controls.bpm !== undefined ? lights.some(light => light.kind === 'siren' && light.shared) : controls.edits.some(edit => lights.find(light => light.id === edit.id)?.shared));
   const elsExtraCount = inspection?.elsExtras?.length ?? 0;
+  const activeElsPick = viewportElsPick?.assetFingerprint === inspection?.assetFingerprint ? viewportElsPick : null;
   const baseBpm = clampGlobalAnimationSpeed(inspection?.sequencerBpm ?? sirenLights[0]?.playback?.bpm ?? GLOBAL_SPEED_DEFAULT_BPM);
   const activeBpm = controls.bpm ?? baseBpm;
   const canGlobalSpeed = !disabled && sirenLights.length > 0 && sirenLights.every(light => light.configuration?.editable);
@@ -78,6 +85,10 @@ export function EmergencyLightsPanel({ inspection, lights, selected, edits, scan
       setActiveTab('convert');
     }
   }, [inspection?.assetFingerprint]);
+
+  useEffect(() => {
+    if (activeElsPick) setActiveTab('convert');
+  }, [activeElsPick]);
 
   const filteredLights = useMemo(() => {
     if (zoneFilter === 'all') return lights;
@@ -434,7 +445,7 @@ export function EmergencyLightsPanel({ inspection, lights, selected, edits, scan
           <label title="Match the existing target shade. Colored shading is flattened; alpha and flash timing stay unchanged." className="flex gap-2 text-[10px]"><input type="checkbox" checked={matchShade} onChange={e => onMatchShade(e.target.checked)} disabled={disabled} />Match shade and brightness</label>
           {(shared || sharedDraft || lights.some(light => light.kind === 'siren' && light.shared) || Object.keys(edits).some(id => lights.find(l => l.id === id)?.shared)) && <label className="flex gap-2 text-amber-200 text-[10px]"><input type="checkbox" checked={acknowledgeShared} onChange={e => onAcknowledgeShared(e.target.checked)} disabled={disabled} />I understand this changes every listed shared user.</label>}
           {chosen.some(l => !l.editable) && <p className="text-amber-200 text-[10px]">Select editable lights to change colors.</p>}
-          <button type="button" disabled={disabled || !editable || (shared && !acknowledgeShared)} onClick={() => onApply(color)} className="w-full px-3 py-1.5 rounded bg-[#4772B3] hover:bg-[#5684C4] disabled:opacity-40 text-white font-medium">Apply color to selected</button>
+          <button type="button" disabled={disabled || !editable || (shared && !acknowledgeShared)} onClick={() => onApply(color)} className="w-full px-3 py-1.5 rounded bg-[#4772B3] hover:bg-[#5684C4] disabled:opacity-40 text-white font-medium">Preview color on selected lights</button>
         </div>
       </>}
 
@@ -462,8 +473,7 @@ export function EmergencyLightsPanel({ inspection, lights, selected, edits, scan
       )}
 
       {/* TAB 4: CONVERT ELS & FILES */}
-      {activeTab === 'convert' && (
-        <div className="space-y-2.5">
+        <div hidden={activeTab !== 'convert'} className="space-y-2.5">
           {model && (
             <div className="flex gap-2">
               <button type="button" onClick={onImport} disabled={disabled} className="flex-1 px-2 py-1.5 rounded bg-[#3D3D3D] hover:bg-[#4772B3] disabled:opacity-40">Import files / META</button>
@@ -475,15 +485,20 @@ export function EmergencyLightsPanel({ inspection, lights, selected, edits, scan
 
           {inspection && onConvertEls && ((inspection.elsExtras?.length ?? 0) > 0 || elsVcf) && (
             <ElsToNonElsConverterSection
-              extras={inspection.elsExtras || []}
+              key={inspection.assetFingerprint}
+              extras={inspection.elsExtras || EMPTY_ELS_EXTRAS}
               elsVcf={elsVcf}
-              existingSirens={lights.filter(l => l.kind === 'siren' && l.sirenIndex).map(l => l.sirenIndex!)}
+              existingSirens={inspection.elsOccupiedSirenSlots ?? occupiedSirenSlots}
               existingSirenSettingId={inspection.sirenSettingId}
               existingBpm={inspection.sequencerBpm}
               disabled={disabled}
               busy={busy}
+              active={activeTab === 'convert'}
               defaultExpanded={true}
+              viewportPick={activeElsPick}
+              onViewportPickHandled={onViewportElsPickHandled}
               onRemoveElsVcf={onRemoveElsVcf}
+              onPreviewExtras={onPreviewElsExtras}
               onConvert={onConvertEls}
             />
           )}
@@ -540,28 +555,27 @@ export function EmergencyLightsPanel({ inspection, lights, selected, edits, scan
             </>
           )}
         </div>
-      )}
     </div>
 
     {/* Footer Export Bar */}
     <div className="border-t border-[#404040] px-2 py-1.5 space-y-1 shrink-0 bg-[#242424]">
+      <div className="flex gap-1.5">
+        <button type="button" onClick={() => { setSelectedPresets([]); onReset(); }} disabled={disabled || (!Object.keys(edits).length && !controlDraft && !selectedPresets.length)} className="px-2 py-1 rounded bg-[#3D3D3D] hover:bg-[#4D4D4D] disabled:opacity-40 flex gap-1 items-center"><RotateCcw size={11} />Reset preview</button>
+        <button type="button" onClick={onApplyChanges} disabled={disabled || (!Object.keys(edits).length && !controlDraft)} className="flex-1 px-2 py-1 rounded bg-[#4772B3] hover:bg-[#5684C4] disabled:opacity-40 text-white font-semibold flex gap-1 justify-center items-center"><Check size={11} />Apply light changes</button>
+      </div>
       {onExportFullVehicle && (
         <button
           type="button"
           data-testid="export-full-vehicle"
           onClick={onExportFullVehicle}
-          title={model ? 'Export complete FiveM vehicle resource ZIP (stream/*.yft, *_hi.yft, *.ytd, handling.meta, vehicles.meta, carcols.meta, carvariations.meta + fxmanifest.lua). Missing META/handling files are auto-generated for the vehicle.' : 'Import a native vehicle (.yft) first.'}
-          disabled={disabled || !model}
-          className="w-full px-2.5 py-1 rounded bg-[#4772B3] hover:bg-[#5684C4] disabled:opacity-40 text-white font-semibold flex gap-1.5 justify-center items-center"
+          title={Object.keys(edits).length || controlDraft ? 'Apply or reset the preview before exporting.' : 'Export the current FiveM vehicle resource.'}
+          disabled={disabled || !model || Boolean(Object.keys(edits).length || controlDraft)}
+          className="w-full px-2.5 py-1 rounded bg-[#3D3D3D] hover:bg-[#4D4D4D] disabled:opacity-40 text-[#E6E6E6] font-medium flex gap-1.5 justify-center items-center"
         >
           <Download size={12} />
           <span>{busy ? 'Validating vehicle…' : 'Export full vehicle (YFT + YTD + META)'}</span>
         </button>
       )}
-      <div className="flex gap-1.5">
-        <button type="button" onClick={() => { setSelectedPresets([]); onReset(); }} disabled={disabled || (!Object.keys(edits).length && !controlDraft && !selectedPresets.length)} className="px-2 py-1 rounded bg-[#3D3D3D] hover:bg-[#4D4D4D] disabled:opacity-40 flex gap-1 items-center"><RotateCcw size={11} />Reset</button>
-        <button type="button" onClick={onExport} title="Export changed light / META files only (patch ZIP)." disabled={disabled || (!Object.keys(edits).length && !controlDraft)} className="flex-1 px-2 py-1 rounded bg-[#3D3D3D] hover:bg-[#4D4D4D] disabled:opacity-40 text-[#E6E6E6] font-medium flex gap-1 justify-center items-center"><Download size={11} />{busy ? 'Validating…' : 'Export light changes'}</button>
-      </div>
     </div>
   </section>;
 }

@@ -1,6 +1,6 @@
 <!--
 Sync Impact Report
-Version: unratified scaffold -> 1.0.0 (initial adoption of existing project rules)
+Version: 1.0.0 -> 1.1.0 (author-approved metadata provenance on model exports)
 Principles: asset fidelity; original UVs; established architecture/UI; measured validation;
 bounded, traceable development. Added: environment constraints, workflow, governance.
 Removed: generic scaffold examples. Deferred placeholders: none.
@@ -14,8 +14,9 @@ Removed: generic scaffold examples. Deferred placeholders: none.
 Imports and exports MUST retain actual geometry, material texture references, UV channels,
 bones, skeletons, collisions, windows, extras and valid LOD/fragment bindings. Unsupported
 native data MUST produce a specific error before replacing the scene. Original buffers MUST
-remain available. Ready-to-Paint Mode A MUST preserve YFT bytes and unrelated YTD payloads,
-metadata and mips. Mode B MUST remain disabled until a genuine YFT writer passes independent
+remain available. Ready-to-Paint Mode A MUST preserve authored YFT data and unrelated YTD
+payloads, metadata and mips. Final model export MUST add the verified SKYTOOL provenance
+mark through a bounded metadata write. Mode B MUST remain disabled until a genuine YFT writer passes independent
 round-trip validation. Fake native files and silent substitution after model edits are forbidden.
 
 ### II. Derive Templates and Preview from Actual Mapping
@@ -100,4 +101,4 @@ principles, patch for clarifications. Plans and completion reviews MUST check th
 principles. Generated upstream skills and templates MUST remain unedited; place project-specific
 behavior in this constitution, `AGENTS.md` or supported local template overrides.
 
-**Version**: 1.0.0 | **Ratified**: 2026-10-24 | **Last Amended**: 2026-10-24
+**Version**: 1.1.0 | **Ratified**: 2026-10-24 | **Last Amended**: 2026-12-15

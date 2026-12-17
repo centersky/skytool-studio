@@ -92,7 +92,7 @@ try {
     const rect = await box(canvas), view = await box(viewport);
     assert.ok(Math.abs(rect.width - view.width) < 2 && Math.abs(rect.height - view.height) < 2, '3D renderer did not follow viewport resizing');
   };
-  await verifyBounds();
+  await expect(verifyBounds).toPass({ timeout: 15000 });
   await page.screenshot({ path: path.join(destination, 'desktop-panels.png') });
   for (const dimensions of [{ width: 900, height: 800 }, { width: 600, height: 1000 }, { width: 1600, height: 1100 }]) {
     await page.setViewportSize(dimensions);
@@ -115,7 +115,7 @@ try {
   await expect.poll(async () => Math.round((await box(list)).height)).toBe(104);
   await page.getByRole('tab', { name: 'UV Editor', exact: true }).click();
   await expect(uv).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Livery', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Livery', exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
   await writeFile(path.join(destination, 'report.json'), JSON.stringify({ completed: true, drag: true, keyboard: true,
     neighborsReflow: true, reloadPersistence: true, hideShowPersistence: true, resetHiddenPanels: true,

@@ -1,4 +1,4 @@
-﻿# Validation: Reflective Livery Editor — 2026-10-30
+# Validation: Reflective Livery Editor — 2026-10-30
 
 ## Checks
 - npm run lint: passed, including new scripts and final UV-draft guard.

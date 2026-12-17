@@ -89,6 +89,33 @@ test('blue META never conceals red authored lamp pixels during playback', () => 
   } finally { playback.dispose(); texture.dispose(); f.cleanup(); }
 });
 
+test('a configured blue siren tints neutral mapped LEDs and their glow while retaining authored red', () => {
+  const f = fixture();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1,0,0, -.9,0,0, -1,.1,0, 1,0,0, 1.1,0,0, 1,.1,0], 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute([.1,.5, .1,.5, .1,.5, .9,.5, .9,.5, .9,.5], 2));
+  f.mesh.geometry.dispose(); f.mesh.geometry = geometry;
+  const texture = new THREE.DataTexture(new Uint8Array([255,255,255,255, 255,0,0,255]), 2, 1);
+  texture.colorSpace = THREE.SRGBColorSpace; f.material.emissiveMap = texture;
+  const playback = createEmergencyPlayback(f.nodes, [{ ...f.light, color: '#0000FF' }], {}, 'steady');
+  try {
+    const material = f.mesh.material as THREE.MeshPhysicalMaterial;
+    assert.equal(material.emissiveMap, texture);
+    const shader = {
+      uniforms: {}, fragmentShader: '#include <common>\nvoid main() { #include <emissivemap_fragment> }',
+    } as THREE.WebGLProgramParametersWithUniforms;
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    assert.equal(shader.uniforms.skytoolNeutralSirenTint.value.getHexString(), '0000ff');
+    assert.match(shader.fragmentShader, /if \(low >= high \* 0\.58\) emissiveColor\.rgb \*= skytoolNeutralSirenTint/);
+    const sprites = f.mesh.children.filter(object => object instanceof THREE.Sprite) as THREE.Sprite[];
+    assert.deepEqual(sprites.map(sprite => sprite.material.color.getHexString()), ['0000ff', 'ff0000']);
+    const lamp = f.mesh.children.find(object => object instanceof THREE.PointLight) as THREE.PointLight;
+    assert.equal(lamp.color.getHexString(), '0000ff');
+    assert.equal(f.body.material, f.material);
+    assert.equal(playback.update(5), false);
+  } finally { playback.dispose(); texture.dispose(); f.cleanup(); }
+});
+
 test('per-light disable persists in steady inspection and edited intensity leaves original geometry/materials intact', () => {
   const f = fixture();
   const playback = createEmergencyPlayback(f.nodes, [f.light], {}, 'steady', 1, { edits: [{ id: f.light.id, enabled: false, intensity: 4 }] });

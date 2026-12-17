@@ -4,6 +4,7 @@ import type { EmergencyInspection, EmergencyColorEdit } from './emergencyLights'
 import { EMPTY_EMERGENCY_CONTROLS, type EmergencyControls } from './emergencyConfiguration';
 import { packageFiveMResourceEntries } from './fivemResourcePack';
 import { postZipWithChunking, readHttpErrorMessage } from './chunkedUploadClient';
+import { markNativeModelsForDownload } from './modelExportMarkClient';
 
 async function packZipAsync(files: Record<string, Uint8Array>, signal: AbortSignal, cancelLabel: string): Promise<Uint8Array> {
   return new Promise<Uint8Array>((resolve, reject) => {
@@ -197,7 +198,8 @@ export async function exportFullVehicleResource(
     }
     merged.set(name, data);
   }
-  const packaged = packageFiveMResourceEntries(model, merged);
+  await markNativeModelsForDownload(merged, signal);
+  const packaged = packageFiveMResourceEntries(model, merged, {}, { fillMissingHighDetailModel: false });
   const finalBytes = zipSync(packaged.entries, { level: 1 });
   return {
     blob: new Blob([finalBytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
@@ -233,6 +235,7 @@ export async function convertElsToNonEls(
   const files: Record<string, Uint8Array> = Object.fromEntries(uploadAssets.map(a => [a.name, new Uint8Array(a.buffer)]));
   files['manifest.json'] = strToU8(JSON.stringify({
     version: 1,
+    action: 'convert-els',
     activeModel,
     files: uploadAssets.map(a => a.name),
     sirenSettingId: options.sirenSettingId,
@@ -244,14 +247,28 @@ export async function convertElsToNonEls(
   }));
   const packed = await packZipAsync(files, signal, 'ELS conversion cancelled');
   signal.throwIfAborted();
-  const response = await postZipWithChunking(
+  let response = await postZipWithChunking(
     '/api/emergency-lights/convert-els',
     packed,
     signal,
     'emergency.export',
     { retryOnConflict: true, cancelLabel: 'ELS conversion cancelled' }
   );
+  if (response.status === 404) {
+    // Fallback for proxies or servers routing all emergency light actions through /api/emergency-lights.
+    await response.text().catch(() => {});
+    response = await postZipWithChunking(
+      '/api/emergency-lights',
+      packed,
+      signal,
+      'emergency.export',
+      { retryOnConflict: true, cancelLabel: 'ELS conversion cancelled' }
+    );
+  }
   if (!response.ok) {
+    if (response.status === 404) {
+      throw new Error('The ELS conversion endpoint is not active on the running server. Restart or update the studio server and retry.');
+    }
     throw new Error(await readHttpErrorMessage(response, 'ELS to Non-ELS conversion failed.'));
   }
   const cd = response.headers.get('Content-Disposition') || '';

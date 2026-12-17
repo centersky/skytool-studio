@@ -43,6 +43,14 @@ test('buildFiveMManifest still emits valid stream manifest without META files', 
   assert.equal(manifest, "fx_version 'cerulean'\ngame 'gta5'\n");
 });
 
+test('applied vehicle export can retain only the supplied native model assets', () => {
+  const yft = strToU8('RSC7');
+  const result = packageFiveMResourceEntries('car.yft', [['car.yft', yft]], {}, { fillMissingHighDetailModel: false });
+  assert.deepEqual(result.streamAssets, ['car.yft']);
+  assert.equal(result.entries['car/stream/car_hi.yft'], undefined);
+  assert.equal(result.entries['car/stream/car.yft'], yft);
+});
+
 test('packageFiveMResourceEntries organizes YFT/YTD into stream/ and META + fxmanifest at resource root', () => {
   const yft = new Uint8Array([0x52, 0x53, 0x43, 0x37]);
   const hiYft = new Uint8Array([0x52, 0x53, 0x43, 0x37, 1]);

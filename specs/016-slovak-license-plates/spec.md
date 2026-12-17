@@ -1,0 +1,3 @@
+# Slovak license plates
+
+In the Model workspace, vehicle builders can find front and rear mounting positions, preview the supplied SK plate with the BY SKY frame signature, select a surface manually when needed, and export a modified native FiveM vehicle. Users can inspect each side, move it and cancel the draft without changing originals. Existing vehicle texture payloads, native geometry, bones and metadata outside the plate workflow must survive. The export should support native base and original companion YFTs and disclose unsupported input or uncertain positions. Preserve runtime registration material, without inventing a plate number.

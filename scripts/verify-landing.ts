@@ -15,7 +15,7 @@ try {
   const requests: string[] = [];
   page.on('request', r => requests.push(r.url()));
   await page.goto(origin);
-  await expect(page.getByRole('heading', { name: 'Build. Customize. Export.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your vision. Your vehicle. Your rules.' })).toBeVisible();
   assert.equal(requests.some(url => /\/src\/App.tsx|\/src\/components\/Viewport3D/.test(url)), false, 'Homepage eagerly loads editor');
   for (const width of [1440, 768, 375]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -35,12 +35,16 @@ try {
     await slider.fill('50');
     await page.screenshot({ path: `${output}/comparison-${width}.png` });
     await page.getByRole('tab', { name: /Livery Studio/ }).click();
-    await expect(page.getByRole('tabpanel')).toContainText('Currently paused');
+    await expect(page.getByRole('tabpanel')).toContainText('Livery Studio V1');
     await page.getByRole('tab', { name: 'UV Editor', exact: true }).focus();
     await page.keyboard.press('ArrowRight'); await expect(page.getByRole('tab', { name: 'Materials', exact: true })).toBeFocused();
-    await page.getByText('What can I import?', { exact: true }).click();
-    await expect(page.locator('details[open]')).toContainText('unsupported data');
-    await page.getByText('What can I import?', { exact: true }).click();
+    const importQuestion = page.getByRole('button', { name: 'What can I import?', exact: true });
+    const importAnswer = page.locator('#faq-answer-0');
+    if (await importQuestion.getAttribute('aria-expanded') === 'false') await importQuestion.click();
+    await expect(importAnswer).toHaveAttribute('aria-hidden', 'false');
+    await expect(importAnswer).toContainText('unsupported data');
+    await importQuestion.click();
+    await expect(importAnswer).toHaveAttribute('aria-hidden', 'true');
     await page.locator('#pricing').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${output}/pricing-${width}.png` });
   }
@@ -59,7 +63,7 @@ try {
   await expect(page.getByText(/Accounts and Studio Credits are not enabled/)).toBeVisible();
   await page.getByRole('link', { name: 'Launch the studio' }).click();
   await expect(page.getByRole('tablist', { name: 'Skytool Workspaces', exact: true })).toBeVisible({ timeout: 60000 });
-  assert.equal(await page.getByRole('tablist', { name: 'Skytool Workspaces', exact: true }).getByRole('tab').count(), 5);
+  assert.equal(await page.getByRole('tablist', { name: 'Skytool Workspaces', exact: true }).getByRole('tab').count(), 6);
   await page.goto(`${origin}/?studioCheckout=returned`);
   await expect(page.getByRole('dialog', { name: 'Studio Credits', exact: true })).toBeVisible();
   // Authentication and payment providers are fixtures here, never live purchases.
@@ -82,12 +86,12 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto(origin);
   await expect(page.locator('.landing-hero')).toHaveClass(/motion-visible/);
-  await expect.poll(() => page.locator('.hero-word').first().evaluate(el => getComputedStyle(el).opacity)).toBe('1');
-  const liveTrack = page.locator('.living-track');
+  await expect.poll(() => page.locator('.hero-line').first().evaluate(el => getComputedStyle(el).opacity)).toBe('1');
+  const liveTrack = page.locator('.format-marquee-track');
   await expect.poll(() => liveTrack.evaluate(el => el.getAnimations()[0]?.playState)).toBe('running');
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause motion', exact: true }).click();
   await expect.poll(() => liveTrack.evaluate(el => el.getAnimations()[0]?.playState)).toBe('paused');
-  await page.getByRole('button', { name: 'Resume animations', exact: true }).click();
+  await page.getByRole('button', { name: 'Resume motion', exact: true }).click();
   await expect.poll(() => liveTrack.evaluate(el => el.getAnimations()[0]?.playState)).toBe('running');
   await page.locator('#faq').scrollIntoViewIfNeeded();
   await expect(page.locator('.landing-hero')).not.toHaveClass(/motion-visible/);
@@ -98,7 +102,7 @@ try {
   await page.screenshot({ path: `${output}/motion-desktop.png` });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await liveTrack.evaluate(el => el.getAnimations().length), 0, 'Reduced motion still loops');
-  await expect(page.getByRole('button', { name: 'Pause animations', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Pause motion', exact: true })).toBeHidden();
   assert.deepEqual(errors, []);
   await writeFile(`${output}/report.json`, JSON.stringify({ responsiveWidths: [1440, 768, 375], actualImagesLoaded: true, noEagerEditor: true, keyboardAndPointerComparison: true, featureTabsAndFaq: true, routes: ['/', '/pricing', '/login', '/app', '/?studioCheckout=returned'], disabledBilling: true, fixtureEnabledLoginAndPackages: true, noLivePayments: true, errors }, null, 2));
   console.log('Landing navigation, responsive layout, comparison, availability and account fixtures passed.');

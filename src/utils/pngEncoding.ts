@@ -1,4 +1,4 @@
-import { zlibSync } from 'fflate';
+import { unzlibSync, zlibSync } from 'fflate';
 
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let bit=0;bit<8;bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
@@ -43,4 +43,43 @@ export function encodeRgbaPngDataUrl(pixels: Uint8ClampedArray, width: number, h
   const binary: string[] = [];
   for (let i=0;i<bytes.length;i+=8192) binary.push(String.fromCharCode(...bytes.subarray(i,i+8192)));
   return `data:image/png;base64,${btoa(binary.join(''))}`;
+}
+
+/** Read the studio's unfiltered RGBA PNGs without canvas alpha premultiplication. */
+export function readStudioRgbaPng(dataUrl: string, width: number, height: number): Uint8ClampedArray | undefined {
+  const prefix = 'data:image/png;base64,';
+  if (!dataUrl.startsWith(prefix)) return;
+  let png: Uint8Array;
+  try {
+    const binary = atob(dataUrl.slice(prefix.length));
+    png = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  } catch {
+    return;
+  }
+  if (png.length < 57) return;
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a ||
+      view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452 ||
+      view.getUint32(16) !== width || view.getUint32(20) !== height ||
+      view.getUint32(24) !== 0x08060000 || png[28] !== 0 || view.getUint32(37) !== 0x49444154) return;
+
+  const dataLength = view.getUint32(33);
+  if (png.length !== dataLength + 57 || view.getUint32(png.length - 12) !== 0 ||
+      view.getUint32(png.length - 8) !== 0x49454e44) return;
+  const rowSize = width * 4;
+  const rowStride = rowSize + 1;
+  let scanlines: Uint8Array;
+  try {
+    scanlines = unzlibSync(png.subarray(41, 41 + dataLength), { out: new Uint8Array(rowStride * height + 1) });
+  } catch {
+    return;
+  }
+  if (scanlines.length !== rowStride * height) return;
+  const pixels = new Uint8ClampedArray(rowSize * height);
+  for (let row = 0; row < height; row++) {
+    const start = row * rowStride;
+    if (scanlines[start] !== 0) return;
+    pixels.set(scanlines.subarray(start + 1, start + rowStride), row * rowSize);
+  }
+  return pixels;
 }

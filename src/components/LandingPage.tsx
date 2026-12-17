@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -23,19 +24,22 @@ import {
 } from 'lucide-react';
 import { useStudioCredits } from './StudioCredits';
 import { creditsApi } from '../utils/studioCredits';
-import showcaseBaseImg from '../assets/images/showcase_rav4_base_1796993587748.jpg';
-import showcaseLiveryImg from '../assets/images/showcase_rav4_livery_1796993587983.jpg';
 import {
   FORMAT_MARQUEE_ITEMS,
   HERO_STAGE_MODES,
   SHOWCASE_FEATURES,
   SIREN_DEMO_PATTERNS,
+  computeHeroParallaxLayers,
+  computeHeroScrollFactor,
   computeScrollProgress,
-  computeTiltTransform,
   interpolateSplit,
   sampleSirenLedFrame,
+  type HeroStageModeId,
 } from '../utils/landingShowcase';
 import '../landing.css';
+
+const HERO_EASE = [0.16, 1, 0.3, 1] as const;
+const HERO_HEADLINE_LINES = ['Your vision.', 'Your vehicle.', 'Your rules.'] as const;
 
 const landingImage = (file: string) => `/assets/landing/${file}?v=rav4pz-e5109fbd-3ee33bdb`;
 
@@ -54,7 +58,7 @@ const FAQS: Array<[string, string]> = [
   ],
   [
     'Does Skytool generate liveries with AI?',
-    'Not currently. Livery Studio’s automatic generation and application are paused while reliable vehicle-part targeting is developed. The comparison on this page shows existing imported artwork, not an AI-generated design.',
+    'Yes. Livery Studio generates three concepts for a supported vehicle and projects stripes and lettering onto verified UV panels. You can preview each concept before applying it. This comparison shows existing imported artwork.',
   ],
   [
     'Are my exports ready for FiveM?',
@@ -117,25 +121,27 @@ export default function LandingPage() {
   const [packageState, setPackageState] = useState<'loading' | 'ready' | 'error'>('loading');
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const heroStageRef = useRef<HTMLElement>(null);
+  const heroSectionRef = useRef<HTMLElement>(null);
+  const heroStageRef = useRef<HTMLDivElement>(null);
   const comparisonSectionRef = useRef<HTMLElement>(null);
   const comparisonAnimRef = useRef<number | null>(null);
   const comparisonValueRef = useRef(50);
   const autoSweepPlayedRef = useRef(false);
-  const tiltRafRef = useRef<number | null>(null);
+  const parallaxRafRef = useRef<number | null>(null);
   const isLogin = window.location.pathname.replace(/\/$/, '') === '/login';
 
   useEffect(() => {
     comparisonValueRef.current = comparison;
   }, [comparison]);
 
-  // Auto-cycle the 4 genuine Skytool workspace views in the hero stage unless paused or hovered.
+  // Auto-cycle the 4 genuine Skytool workspace views unless paused, hovered, offscreen, or hidden.
   useEffect(() => {
     if (isLogin || motionPaused || !heroStageAuto || heroStageHover || !heroInView) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const id = window.setInterval(() => {
+      if (document.hidden) return;
       setHeroStageIndex(prev => (prev + 1) % HERO_STAGE_MODES.length);
-    }, 5200);
+    }, 5600);
     return () => window.clearInterval(id);
   }, [heroInView, heroStageAuto, heroStageHover, isLogin, motionPaused]);
 
@@ -287,6 +293,11 @@ export default function LandingPage() {
         scrollRaf = null;
         const progress = computeScrollProgress(container.scrollTop, container.scrollHeight, container.clientHeight);
         container.style.setProperty('--scroll-progress', String(progress));
+        const heroEl = heroSectionRef.current;
+        if (heroEl) {
+          const heroFactor = computeHeroScrollFactor(container.scrollTop, heroEl.offsetHeight || window.innerHeight);
+          heroEl.style.setProperty('--hero-scroll', String(heroFactor));
+        }
         setScrolled(container.scrollTop > 24);
         const viewBottom = container.getBoundingClientRect().bottom + 140;
         nodes.forEach(node => {
@@ -311,6 +322,7 @@ export default function LandingPage() {
       container.removeEventListener('scroll', onScroll);
       document.removeEventListener('visibilitychange', onVisibility);
       if (scrollRaf !== null) cancelAnimationFrame(scrollRaf);
+      if (parallaxRafRef.current !== null) cancelAnimationFrame(parallaxRafRef.current);
       cancelComparisonAnim();
     };
   }, [cancelComparisonAnim, comparisonTouched, playComparisonSweep]);
@@ -334,36 +346,57 @@ export default function LandingPage() {
     };
   }, [status?.enabled, status?.user?.id]);
 
-  // Smooth rAF-throttled subtle 3D tilt + pointer specular spotlight on hero stage.
-  const handleStagePointerMove = useCallback(
+  // Smooth rAF-throttled multi-depth mouse parallax across background, stage, and floating detail panels.
+  const handleHeroPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
-      if (motionPaused) return;
+      if (motionPaused || !heroInView) return;
       const el = heroStageRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
+      const section = heroSectionRef.current;
+      if (!el || !section) return;
+      const rect = section.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
       const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-      if (tiltRafRef.current !== null) cancelAnimationFrame(tiltRafRef.current);
-      tiltRafRef.current = requestAnimationFrame(() => {
-        tiltRafRef.current = null;
-        const { rotateX, rotateY, spotX, spotY } = computeTiltTransform(nx, ny, 2.0);
-        el.style.setProperty('--tilt-x', `${rotateX}deg`);
-        el.style.setProperty('--tilt-y', `${rotateY}deg`);
-        el.style.setProperty('--spot-x', `${spotX}%`);
-        el.style.setProperty('--spot-y', `${spotY}%`);
+      if (parallaxRafRef.current !== null) cancelAnimationFrame(parallaxRafRef.current);
+      parallaxRafRef.current = requestAnimationFrame(() => {
+        parallaxRafRef.current = null;
+        const layers = computeHeroParallaxLayers(nx, ny);
+        el.style.setProperty('--back-x', `${layers.backX}px`);
+        el.style.setProperty('--back-y', `${layers.backY}px`);
+        el.style.setProperty('--tilt-x', `${layers.stageRotateX}deg`);
+        el.style.setProperty('--tilt-y', `${layers.stageRotateY}deg`);
+        el.style.setProperty('--card1-x', `${layers.primaryCardX}px`);
+        el.style.setProperty('--card1-y', `${layers.primaryCardY}px`);
+        el.style.setProperty('--card2-x', `${layers.secondaryCardX}px`);
+        el.style.setProperty('--card2-y', `${layers.secondaryCardY}px`);
+        el.style.setProperty('--spot-x', `${layers.spotX}%`);
+        el.style.setProperty('--spot-y', `${layers.spotY}%`);
       });
     },
-    [motionPaused],
+    [heroInView, motionPaused],
   );
 
-  const handleStagePointerLeave = useCallback(() => {
+  const handleHeroPointerLeave = useCallback(() => {
     const el = heroStageRef.current;
     if (!el) return;
+    el.style.setProperty('--back-x', '0px');
+    el.style.setProperty('--back-y', '0px');
     el.style.setProperty('--tilt-x', '0deg');
     el.style.setProperty('--tilt-y', '0deg');
-    el.style.setProperty('--spot-x', '50%');
-    el.style.setProperty('--spot-y', '20%');
+    el.style.setProperty('--card1-x', '0px');
+    el.style.setProperty('--card1-y', '0px');
+    el.style.setProperty('--card2-x', '0px');
+    el.style.setProperty('--card2-y', '0px');
+    el.style.setProperty('--spot-x', '60%');
+    el.style.setProperty('--spot-y', '24%');
+  }, []);
+
+  const selectHeroModeById = useCallback((modeId: HeroStageModeId) => {
+    const idx = HERO_STAGE_MODES.findIndex(m => m.id === modeId);
+    if (idx >= 0) {
+      setHeroStageIndex(idx);
+      setHeroStageAuto(false);
+    }
   }, []);
 
   const handleCardSpotlight = useCallback(
@@ -513,136 +546,282 @@ export default function LandingPage() {
           </section>
         ) : (
           <>
-            {/* CINEMATIC ABOVE-THE-FOLD INTERACTIVE HERO */}
-            <section className="landing-hero landing-container motion-visible">
-              <div className="hero-ambient" aria-hidden="true">
-                <div className="hero-grid-plane" />
-                <div className="hero-orbit" />
-              </div>
-
-              {/* Compact razor-sharp header bar so the 4K interactive garage fills the first screen */}
-              <div className="hero-header-bar">
-                <div className="hero-title-block">
-                  <h1 aria-label="Build. Customize. Export.">
-                    <span className="hero-word-mask" aria-hidden="true">
-                      <span className="hero-word">Build.</span>
-                    </span>{' '}
-                    <span className="hero-word-mask" aria-hidden="true">
-                      <span className="hero-word">Customize.</span>
-                    </span>{' '}
-                    <span className="hero-word-mask" aria-hidden="true">
-                      <span className="hero-word hero-export">Export.</span>
-                    </span>
-                  </h1>
-
-                  <div className="living-copy" aria-label="FiveM vehicle studio built for your next livery, lightbar, UV map, and build.">
-                    <span>FiveM studio for your next</span>
-                    <span className="living-window" aria-hidden="true">
-                      <span className="living-track">
-                        <span>livery.</span>
-                        <span>lightbar.</span>
-                        <span>UV map.</span>
-                        <span>build.</span>
-                        <span>livery.</span>
-                      </span>
-                    </span>
-                  </div>
+            {/* CINEMATIC ART-DIRECTED HERO */}
+            <MotionConfig reducedMotion={motionPaused ? 'always' : 'user'}>
+              <section
+                ref={heroSectionRef}
+                className="landing-hero motion-visible"
+                onPointerMove={handleHeroPointerMove}
+                onPointerLeave={handleHeroPointerLeave}
+              >
+                <div className="hero-atmosphere" aria-hidden="true">
+                  <div className="hero-key-light" />
+                  <div className="hero-rim-light" />
+                  <div className="hero-blueprint-grid" />
+                  <div className="hero-floor-horizon" />
                 </div>
 
-                <div className="hero-action-cluster">
-                  {launch('Launch Studio')}
-                  <button
-                    type="button"
-                    className="motion-toggle"
-                    aria-pressed={motionPaused}
-                    onClick={() => setMotionPaused(value => !value)}
-                  >
-                    {motionPaused ? <Play size={12} /> : <Pause size={12} />}
-                    {motionPaused ? 'Resume motion' : 'Pause motion'}
-                  </button>
-                </div>
-              </div>
+                <div className="landing-container hero-cinema-grid">
+                  {/* LEFT COLUMN: Editorial Category, Expressive Headline, CTAs & Synchronized Workspace Rail */}
+                  <div className="hero-editorial">
+                    <motion.div
+                      className="hero-category-label"
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.65, delay: 0.04, ease: HERO_EASE }}
+                    >
+                      <span className="hero-category-rule" aria-hidden="true" />
+                      <span>3D Vehicle Studio · FiveM</span>
+                    </motion.div>
 
-              {/* INTERACTIVE SKYTOOL STUDIO WORKSPACE STAGE — FITS CLEANLY ABOVE THE FOLD */}
-              <div className="hero-stage-perspective">
-                <figure
-                  id="editor"
-                  ref={heroStageRef}
-                  className="editor-preview"
-                  onPointerEnter={() => setHeroStageHover(true)}
-                  onPointerMove={handleStagePointerMove}
-                  onPointerLeave={() => {
-                    setHeroStageHover(false);
-                    handleStagePointerLeave();
-                  }}
-                >
-                  <div className="stage-spotlight" aria-hidden="true" />
-
-                  <div className="stage-viewport">
-                    {HERO_STAGE_MODES.map((mode, idx) => (
-                      <img
-                        key={mode.id}
-                        src={landingImage(mode.image)}
-                        width="1600"
-                        height="1000"
-                        alt={mode.alt}
-                        fetchPriority={idx === 0 ? 'high' : 'auto'}
-                        loading={idx === 0 ? 'eager' : 'lazy'}
-                        className={`stage-frame${heroStageIndex === idx ? ' is-visible' : ''}`}
-                      />
-                    ))}
-                    <div className="stage-scan-sweep" aria-hidden="true" />
-                  </div>
-
-                  {/* Interactive Workspace Switcher Dock */}
-                  <figcaption className="hero-studio-dock">
-                    <div className="stage-mode-switcher" role="tablist" aria-label="Switch Skytool workspace preview">
-                      {HERO_STAGE_MODES.map((mode, idx) => {
-                        const isActive = heroStageIndex === idx;
-                        const isCycling = isActive && heroStageAuto && !heroStageHover && !motionPaused && heroInView;
-                        return (
-                          <button
-                            key={mode.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={isActive}
-                            className={`${isActive ? 'is-active' : ''}${isCycling ? ' is-cycling' : ''}`}
-                            onClick={() => {
-                              setHeroStageIndex(idx);
-                              setHeroStageAuto(false);
-                            }}
+                    <h1 className="hero-display-title" aria-label="Your vision. Your vehicle. Your rules.">
+                      {HERO_HEADLINE_LINES.map((line, idx) => (
+                        <span key={line} className="hero-line-mask" aria-hidden="true">
+                          <motion.span
+                            className={`hero-line${idx === 2 ? ' hero-line-accent' : ''}`}
+                            initial={{ y: '108%', opacity: 0.01 }}
+                            animate={{ y: '0%', opacity: 1 }}
+                            transition={{ duration: 0.84, delay: 0.09 + idx * 0.095, ease: HERO_EASE }}
                           >
-                            <span>{mode.label}</span>
-                            {isActive && <span className="stage-tab-progress" aria-hidden="true" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <span className="stage-caption-main">
-                      <Focus size={13} />
-                      {activeHeroStage.caption}
-                    </span>
-                  </figcaption>
-                </figure>
-              </div>
-
-              {/* CONTINUOUS FORMAT MARQUEE */}
-              <div className="format-marquee" aria-label="Supported FiveM and 3D file formats">
-                <div className="format-marquee-track">
-                  {[0, 1].map(copyIdx => (
-                    <div key={copyIdx} className="format-marquee-group" aria-hidden={copyIdx === 1}>
-                      {FORMAT_MARQUEE_ITEMS.map(item => (
-                        <span key={`${copyIdx}-${item}`} className="format-marquee-item">
-                          {item}
-                          <b aria-hidden="true">·</b>
+                            {line}
+                          </motion.span>
                         </span>
                       ))}
+                    </h1>
+
+                    <motion.p
+                      className="hero-subtitle"
+                      initial={{ opacity: 0, y: 16 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.72, delay: 0.34, ease: HERO_EASE }}
+                    >
+                      The professional vehicle customization studio built for FiveM creators.
+                    </motion.p>
+
+                    <motion.div
+                      className="hero-cta-group"
+                      initial={{ opacity: 0, y: 16 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.72, delay: 0.42, ease: HERO_EASE }}
+                    >
+                      <a className="landing-button primary hero-primary-cta" href="/app">
+                        <span>Launch Studio</span>
+                        <ArrowUpRight size={17} />
+                      </a>
+                      <a className="landing-button secondary hero-secondary-cta" href="/#features">
+                        <span>Explore Features</span>
+                        <ArrowRight size={15} />
+                      </a>
+                    </motion.div>
+
+                    {/* Synchronized Workspace Selector Rail */}
+                    <motion.div
+                      className="hero-workspace-rail"
+                      initial={{ opacity: 0, y: 18 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.75, delay: 0.52, ease: HERO_EASE }}
+                    >
+                      <div className="hero-rail-header">
+                        <span className="hero-rail-title">Active Workspace</span>
+                        <button
+                          type="button"
+                          className="motion-toggle"
+                          aria-pressed={motionPaused}
+                          onClick={() => setMotionPaused(value => !value)}
+                        >
+                          {motionPaused ? <Play size={11} /> : <Pause size={11} />}
+                          {motionPaused ? 'Resume motion' : 'Pause motion'}
+                        </button>
+                      </div>
+
+                      <div className="hero-workspace-tabs" role="tablist" aria-label="Switch Skytool workspace showcase">
+                        {HERO_STAGE_MODES.map((mode, idx) => {
+                          const isActive = heroStageIndex === idx;
+                          const isCycling = isActive && heroStageAuto && !heroStageHover && !motionPaused && heroInView;
+                          return (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              className={`hero-ws-tab${isActive ? ' is-active' : ''}${isCycling ? ' is-cycling' : ''}`}
+                              onClick={() => {
+                                setHeroStageIndex(idx);
+                                setHeroStageAuto(false);
+                              }}
+                            >
+                              {isActive && (
+                                <motion.span
+                                  layoutId="heroWorkspaceIndicator"
+                                  className="hero-ws-indicator"
+                                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                                />
+                              )}
+                              <span className="hero-ws-code">{mode.code}</span>
+                              <span className="hero-ws-label">{mode.label}</span>
+                              {isActive && <span className="hero-ws-progress" aria-hidden="true" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  </div>
+
+                  {/* RIGHT COLUMN: Layered Perspective Showcase with Genuine Cropped Detail Panels */}
+                  <div
+                    ref={heroStageRef}
+                    className="hero-stage-composition"
+                    onPointerEnter={() => setHeroStageHover(true)}
+                    onPointerLeave={() => setHeroStageHover(false)}
+                  >
+                    {/* Depth Plane 1: Atmospheric Studio Backplate */}
+                    <div className="hero-stage-backplate" aria-hidden="true">
+                      <div className="hero-backplate-glow" />
+                      <div className="hero-backplate-reflection" />
                     </div>
-                  ))}
+
+                    {/* Depth Plane 2: Angled Perspective Studio Viewport */}
+                    <motion.figure
+                      id="editor"
+                      className="hero-stage-perspective-wrap"
+                      initial={{ opacity: 0, y: 34, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ duration: 0.96, delay: 0.16, ease: HERO_EASE }}
+                    >
+                      <div className="hero-stage-bezel">
+                        <div className="stage-spotlight" aria-hidden="true" />
+                        <div className="hero-glass-sheen" aria-hidden="true" />
+
+                        <div className="hero-stage-viewport">
+                          <AnimatePresence mode="sync" initial={false}>
+                            <motion.img
+                              key={activeHeroStage.id}
+                              src={landingImage(activeHeroStage.image)}
+                              width="1600"
+                              height="1000"
+                              alt={activeHeroStage.alt}
+                              fetchPriority="high"
+                              loading="eager"
+                              className="hero-stage-image"
+                              initial={{ opacity: 0, scale: 1.032, x: 12 }}
+                              animate={{ opacity: 1, scale: 1, x: 0 }}
+                              exit={{ opacity: 0, scale: 0.985, x: -10 }}
+                              transition={{ duration: 0.62, ease: HERO_EASE }}
+                            />
+                          </AnimatePresence>
+                          <div className="hero-stage-vignette" aria-hidden="true" />
+                        </div>
+
+                        <figcaption className="hero-stage-readout">
+                          <span className="hero-readout-index">
+                            {activeHeroStage.code} / 04 · <strong>{activeHeroStage.label}</strong>
+                          </span>
+                          <span className="hero-readout-caption">{activeHeroStage.caption}</span>
+                        </figcaption>
+                      </div>
+                    </motion.figure>
+
+                    {/* Depth Plane 3A: Lower-Left Floating Genuine Product Detail Panel */}
+                    <motion.div
+                      className="hero-detail-anchor anchor-primary"
+                      initial={{ opacity: 0, y: 28, scale: 0.94 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ duration: 0.85, delay: 0.42, ease: HERO_EASE }}
+                    >
+                      <AnimatePresence mode="wait">
+                        <motion.button
+                          key={`${activeHeroStage.id}-${activeHeroStage.primaryDetail.id}`}
+                          type="button"
+                          className="hero-detail-card"
+                          onClick={() => selectHeroModeById(activeHeroStage.primaryDetail.targetModeId)}
+                          aria-label={`Inspect ${activeHeroStage.primaryDetail.title} workspace`}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -8 }}
+                          transition={{ duration: 0.36, ease: HERO_EASE }}
+                        >
+                          <div className="hero-detail-head">
+                            <strong>{activeHeroStage.primaryDetail.title}</strong>
+                            <span>{activeHeroStage.primaryDetail.meta}</span>
+                          </div>
+                          <div className="hero-detail-crop">
+                            <img
+                              src={landingImage(activeHeroStage.primaryDetail.image)}
+                              width="1600"
+                              height="1000"
+                              alt={activeHeroStage.primaryDetail.alt}
+                              loading="eager"
+                              style={{
+                                transformOrigin: `${activeHeroStage.primaryDetail.originX}% ${activeHeroStage.primaryDetail.originY}%`,
+                                transform: `scale(${activeHeroStage.primaryDetail.scale})`,
+                              }}
+                            />
+                          </div>
+                        </motion.button>
+                      </AnimatePresence>
+                    </motion.div>
+
+                    {/* Depth Plane 3B: Upper-Right Floating Genuine Product Detail Panel */}
+                    <motion.div
+                      className="hero-detail-anchor anchor-secondary"
+                      initial={{ opacity: 0, y: -22, scale: 0.94 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ duration: 0.85, delay: 0.52, ease: HERO_EASE }}
+                    >
+                      <AnimatePresence mode="wait">
+                        <motion.button
+                          key={`${activeHeroStage.id}-${activeHeroStage.secondaryDetail.id}`}
+                          type="button"
+                          className="hero-detail-card"
+                          onClick={() => selectHeroModeById(activeHeroStage.secondaryDetail.targetModeId)}
+                          aria-label={`Inspect ${activeHeroStage.secondaryDetail.title} workspace`}
+                          initial={{ opacity: 0, y: -10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 8 }}
+                          transition={{ duration: 0.36, ease: HERO_EASE }}
+                        >
+                          <div className="hero-detail-head">
+                            <strong>{activeHeroStage.secondaryDetail.title}</strong>
+                            <span>{activeHeroStage.secondaryDetail.meta}</span>
+                          </div>
+                          <div className="hero-detail-crop">
+                            <img
+                              src={landingImage(activeHeroStage.secondaryDetail.image)}
+                              width="1600"
+                              height="1000"
+                              alt={activeHeroStage.secondaryDetail.alt}
+                              loading="eager"
+                              style={{
+                                transformOrigin: `${activeHeroStage.secondaryDetail.originX}% ${activeHeroStage.secondaryDetail.originY}%`,
+                                transform: `scale(${activeHeroStage.secondaryDetail.scale})`,
+                              }}
+                            />
+                          </div>
+                        </motion.button>
+                      </AnimatePresence>
+                    </motion.div>
+                  </div>
                 </div>
-              </div>
-            </section>
+
+                {/* CONTINUOUS FORMAT MARQUEE BRIDGING HERO INTO TOOLKIT */}
+                <div className="landing-container">
+                  <div className="format-marquee" aria-label="Supported FiveM and 3D file formats">
+                    <div className="format-marquee-track">
+                      {[0, 1].map(copyIdx => (
+                        <div key={copyIdx} className="format-marquee-group" aria-hidden={copyIdx === 1}>
+                          {FORMAT_MARQUEE_ITEMS.map(item => (
+                            <span key={`${copyIdx}-${item}`} className="format-marquee-item">
+                              {item}
+                              <b aria-hidden="true">·</b>
+                            </span>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </MotionConfig>
 
             {/* 01. INTERACTIVE TOOLKIT SHOWCASE */}
             <section id="features" className="landing-container landing-section landing-reveal">
@@ -877,23 +1056,23 @@ export default function LandingPage() {
 
               <div className="livery-comparison" style={{ '--comparison': `${comparison}%` } as CSSProperties}>
                 <img
-                  src={showcaseLiveryImg}
-                  width="1408"
-                  height="792"
+                  src={landingImage('livery-after.jpg')}
+                  width="1240"
+                  height="698"
                   loading="lazy"
-                  alt="Slovak Police vehicle with imported livery and BA 158PZ license plate"
+                  alt="Slovak Police vehicle with imported livery"
                 />
                 <img
                   className="comparison-before"
-                  src={showcaseBaseImg}
-                  width="1408"
-                  height="792"
+                  src={landingImage('livery-before.jpg')}
+                  width="1240"
+                  height="698"
                   loading="lazy"
-                  alt="Same vehicle and camera in clean pearl-white base paint with BA 158PZ license plate"
+                  alt="Same vehicle and camera in clean pearl-white base paint"
                 />
                 <div className="comparison-labels" aria-hidden="true">
                   <span>Pearl White Base</span>
-                  <span>Imported Livery · BA 158PZ</span>
+                  <span>Imported Livery</span>
                 </div>
                 <div className="comparison-divider" aria-hidden="true">
                   <span>
@@ -925,7 +1104,7 @@ export default function LandingPage() {
                   Same model · Same camera · Clean pearl-white base vs. Slovak Polícia livery
                 </span>
                 <p>
-                  Retouched studio showcase with Slovak registration BA 158PZ. Automatic Livery Studio generation is currently paused.
+                  Studio comparison of the original base paint and imported artwork.
                 </p>
               </div>
             </section>

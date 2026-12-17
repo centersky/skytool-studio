@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { computeRsc7SegmentSize, inflateRsc7Stream, parseRsc7BinaryArchive } from '../src/utils/rsc7BinaryParser.ts';
 import { parseUploadedVehicleBuffer } from '../src/utils/yftMeshParser.ts';
+import { transformPoint, type Vec3 } from '../src/utils/sirenBoneTransform.ts';
 
 const files = process.argv.slice(2);
 if (!files.length) throw new Error('Usage: npm run verify:models -- vehicle.yft [other-vehicle.yft ...]');
@@ -73,9 +74,15 @@ for (const file of files) {
       const v = half ? DataUtils.fromHalfFloat(view.getUint16(at + 2, true)) : view.getFloat32(at + 4, true);
       return uvKey(u, 1 - v);
     };
+    const boneIndex = geometry.modelOffset === undefined ? 0 : view.getUint8(geometry.modelOffset + 0x2b);
+    const rigidBind = boneIndex > 0 && !channels.has(2) && view.getUint16(at + 0x72, true) !== 1
+      ? raw.bones[boneIndex]?.worldBind
+      : undefined;
     const vertices = Array.from({ length: count }, (_, index) => {
       const p = vertexData + index * stride;
-      return `${vertexKey(-view.getFloat32(p, true), view.getFloat32(p + 8, true), view.getFloat32(p + 4, true))}/${sourceUv(p, 6)}/${sourceUv(p, 7)}`;
+      const local: Vec3 = [view.getFloat32(p, true), view.getFloat32(p + 4, true), view.getFloat32(p + 8, true)];
+      const [x, y, z] = rigidBind ? transformPoint(local, rigidBind) : local;
+      return `${vertexKey(-x, z, y)}/${sourceUv(p, 6)}/${sourceUv(p, 7)}`;
     });
     for (let triangle = 0; triangle < geometry.sourceTriangles; triangle++) {
       const indices = [0, 1, 2].map((corner) => view.getUint16(indexData + (triangle * 3 + corner) * 2, true));

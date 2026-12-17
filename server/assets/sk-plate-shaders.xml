@@ -1,0 +1,105 @@
+<PlateShaders>
+<Shader kind="frame" unknown="32768">
+ <Name>hash_2A92AEE4</Name>
+ <FileName>hash_A9218C5D</FileName>
+ <RenderBucket value="0" />
+ <Parameters>
+  <Item name="DiffuseSampler" type="Texture">
+   <Name>seda</Name>
+  </Item>
+  <Item name="DamageSampler" type="Texture" />
+  <Item name="SpecSampler" type="Texture">
+   <Name>vehicle_generic_smallspecmap</Name>
+  </Item>
+  <Item name="envEffTexTileUV" type="Vector" x="8" y="0" z="0" w="0" />
+  <Item name="envEffScale" type="Vector" x="1" y="0.001" z="0" w="0" />
+  <Item name="envEffThickness" type="Vector" x="25" y="0" z="0" w="0" />
+  <Item name="reflectivePower" type="Vector" x="0.45" y="0" z="0" w="0" />
+  <Item name="specMapIntMask" type="Vector" x="1" y="0" z="0" w="0" />
+  <Item name="specularFresnel" type="Vector" x="0.97" y="0" z="0" w="0" />
+  <Item name="matDiffuseColor" type="Vector" x="2" y="5" z="5" w="0" />
+  <Item name="DamagedWheelOffsets" type="Array">
+   <Value x="0" y="0" z="0" w="0" />
+   <Value x="0" y="0" z="0" w="0" />
+  </Item>
+  <Item name="DamageTextureOffset" type="Vector" x="0" y="0" z="0" w="0" />
+  <Item name="DamageMultiplier" type="Vector" x="0" y="0" z="0" w="0" />
+  <Item name="BoundRadius" type="Vector" x="0" y="0" z="0" w="0" />
+ </Parameters>
+</Shader>
+<Shader kind="artwork" unknown="32768">
+ <Name>hash_2A92AEE4</Name>
+ <FileName>hash_A9218C5D</FileName>
+ <RenderBucket value="0" />
+ <Parameters>
+  <Item name="DiffuseSampler" type="Texture">
+   <Name>spz</Name>
+  </Item>
+  <Item name="DamageSampler" type="Texture" />
+  <Item name="SpecSampler" type="Texture">
+   <Name>vehicle_generic_smallspecmap</Name>
+  </Item>
+  <Item name="envEffTexTileUV" type="Vector" x="8" y="0" z="0" w="0" />
+  <Item name="envEffScale" type="Vector" x="1" y="0.001" z="0" w="0" />
+  <Item name="envEffThickness" type="Vector" x="25" y="0" z="0" w="0" />
+  <Item name="reflectivePower" type="Vector" x="0.45" y="0" z="0" w="0" />
+  <Item name="specMapIntMask" type="Vector" x="1" y="0" z="0" w="0" />
+  <Item name="specularFresnel" type="Vector" x="0.97" y="0" z="0" w="0" />
+  <Item name="matDiffuseColor" type="Vector" x="2" y="5" z="5" w="0" />
+  <Item name="DamagedWheelOffsets" type="Array">
+   <Value x="0" y="0" z="0" w="0" />
+   <Value x="0" y="0" z="0" w="0" />
+  </Item>
+  <Item name="DamageTextureOffset" type="Vector" x="0" y="0" z="0" w="0" />
+  <Item name="DamageMultiplier" type="Vector" x="0" y="0" z="0" w="0" />
+  <Item name="BoundRadius" type="Vector" x="0" y="0" z="0" w="0" />
+ </Parameters>
+</Shader>
+<Shader kind="registration" unknown="32768">
+ <Name>hash_8A7A2BEF</Name>
+ <FileName>hash_8F5E680F</FileName>
+ <RenderBucket value="0" />
+ <Parameters>
+  <Item name="DamageSampler" type="Texture" />
+  <Item name="DirtSampler" type="Texture">
+   <Name>vehicle_genericmud_car</Name>
+  </Item>
+  <Item name="PlateBgSampler" type="Texture">
+   <Name>carplate</Name>
+  </Item>
+  <Item name="PlateBgBumpSampler" type="Texture">
+   <Name>plate01_n</Name>
+  </Item>
+  <Item name="FontSampler" type="Texture">
+   <Name>vehicle_generic_plate_font</Name>
+  </Item>
+  <Item name="FontNormalSampler" type="Texture">
+   <Name>vehicle_generic_plate_font_n</Name>
+  </Item>
+  <Item name="DistEpsilonScaleMin" type="Vector" x="10" y="10" z="0" w="0" />
+  <Item name="DistMapCenterVal" type="Vector" x="0.5" y="0" z="0" w="0" />
+  <Item name="FontNormalScale" type="Vector" x="5" y="0" z="0" w="0" />
+  <Item name="LicensePlateFontTint" type="Vector" x="1" y="1" z="1" w="0" />
+  <Item name="LicensePlateFontExtents" type="Vector" x="0.043" y="0.38" z="0.944627" w="0.840627" />
+  <Item name="NumLetters" type="Vector" x="16" y="4" z="0" w="0" />
+  <Item name="LetterSize" type="Vector" x="0.0625" y="0.25" z="0" w="0" />
+  <Item name="LetterIndex2" type="Vector" x="63" y="63" z="62" w="0" />
+  <Item name="LetterIndex1" type="Vector" x="10" y="21" z="10" w="23" />
+  <Item name="envEffTexTileUV" type="Vector" x="8" y="0" z="0" w="0" />
+  <Item name="envEffScale" type="Vector" x="1" y="0.001" z="0" w="0" />
+  <Item name="envEffThickness" type="Vector" x="25" y="0" z="0" w="0" />
+  <Item name="reflectivePower" type="Vector" x="0.45" y="0" z="0" w="0" />
+  <Item name="bumpiness" type="Vector" x="5" y="0" z="0" w="0" />
+  <Item name="dirtColor" type="Vector" x="0.231372" y="0.223529" z="0.203921" w="0" />
+  <Item name="dirtLevelMod" type="Vector" x="1" y="1" z="1" w="1" />
+  <Item name="matDiffuseColor" type="Vector" x="0.8" y="0.8" z="0.8" w="0" />
+  <Item name="DamagedWheelOffsets" type="Array">
+   <Value x="0" y="0" z="0" w="0" />
+   <Value x="0" y="0" z="0" w="0" />
+  </Item>
+  <Item name="DamageTextureOffset" type="Vector" x="0" y="0" z="0" w="0" />
+  <Item name="DamageMultiplier" type="Vector" x="0" y="0" z="0" w="0" />
+  <Item name="BoundRadius" type="Vector" x="0" y="0" z="0" w="0" />
+ </Parameters>
+</Shader>
+</PlateShaders>

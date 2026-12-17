@@ -1,4 +1,4 @@
-﻿# Photo UI / rendering contract
+# Photo UI / rendering contract
 - One button named Photoshooting (aria-pressed); old workspace nav absent.
 - PhotoStudioPanel owns no vehicle data; controlled settings and callbacks only.
 - Photo mode conceals mounted existing WorkspacePanels and toolbar/AI footer; Escape/close restores editor. Asset mutation shortcuts are gated.

@@ -1,9 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Grid } from 'lucide-react';
 import type { YtdTextureEntry } from '../utils/rageFormats';
 import { renderVehicleUvTemplateToCanvas, type UvTemplateDisplayMode, type VehicleUvLayoutAnalysis } from '../utils/liveryUvMapper';
 import { findUvTemplateSourceTexture, getUvTemplateExportSize, normalizeTextureTarget } from '../utils/uvTemplateRenderer';
 import { SurfaceMaterialControls } from './SurfaceMaterialControls';
+import { bodyUvTemplateView, getUvTemplateTargets } from '../utils/bodyUvTemplates';
+import { PROJECTED_BODY_TARGET, type ProjectedBody } from '../utils/bodyUvProjection';
+import type { BodyUvProjectionResponse } from '../workers/bodyUvProjection.worker';
 import type { UvMappablePart } from '../utils/liveryUvMapper';
 
 export interface TemplateExportConfig {
@@ -15,6 +18,8 @@ export interface TemplateExportConfig {
   guidesOnlyOverlay?: boolean;
   wireframeColor?: string;
   targetTextureName: string;
+  projectedBody?: ProjectedBody;
+  includeMesh?: boolean;
 }
 
 interface UvMapStudioProps {
@@ -60,25 +65,48 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
   const [guides, setGuides] = useState(false);
   const [preview, setPreview] = useState<'template' | 'livery'>('template');
   const [focusedPartId, setFocusedPartId] = useState<string | null>(null);
-  const targets = uvLayoutAnalysis?.paintableTextureTargets || [];
-  const target = targets.find((item) => normalizeTextureTarget(item.textureName) === normalizeTextureTarget(activeTextureTarget || ''))?.textureName || targets[0]?.textureName;
-  const source = target ? findUvTemplateSourceTexture(ytdEntries, target) : undefined;
-  const size = getUvTemplateExportSize(resolution, ytdEntries, target);
-  const canExport = Boolean(target && (resolution !== 'original' || source));
-  const selection = uvLayoutAnalysis?.boneIslands?.find((island) => island.id === selectedUvIslandId && normalizeTextureTarget(island.textureTarget || '') === normalizeTextureTarget(target || ''));
+  const [referenceTargetId, setReferenceTargetId] = useState<string | null>(null);
+  const [projected, setProjected] = useState<{ source: UvMappablePart[]; body: ProjectedBody } | null>(null);
+  const [projecting, setProjecting] = useState(false);
+  const [projectionError, setProjectionError] = useState('');
+  const workerRef = useRef<Worker | null>(null);
+  const reference = uvLayoutAnalysis?.bodyUvTemplates;
+  const projection = projected?.source === surfaceParts ? projected.body : null;
+  const analysis = useMemo(() => projection && uvLayoutAnalysis
+    ? { ...uvLayoutAnalysis, boneIslands: projection.islands }
+    : bodyUvTemplateView(uvLayoutAnalysis), [uvLayoutAnalysis, projection]);
+  const targets = useMemo(() => getUvTemplateTargets(uvLayoutAnalysis), [uvLayoutAnalysis]);
+  const active = reference ? referenceTargetId : activeTextureTarget;
+  const currentTarget = targets.find((item) => normalizeTextureTarget(item.id) === normalizeTextureTarget(active || '')) || targets[0];
+  const target = projection ? PROJECTED_BODY_TARGET : currentTarget?.id;
+  const sourceName = projection ? undefined : currentTarget?.textureName;
+  const source = sourceName ? findUvTemplateSourceTexture(ytdEntries, sourceName) : undefined;
+  const size = getUvTemplateExportSize(resolution, sourceName ? ytdEntries : [], sourceName);
+  const selection = analysis?.boneIslands?.find((island) => island.id === selectedUvIslandId && normalizeTextureTarget(island.textureTarget || '') === normalizeTextureTarget(target || ''));
   const shared = selection && (selection.overlapsWithIslandIds?.length || selection.selfOverlapping);
   const fieldClass = 'w-full bg-[#1D1D1D] border border-[#484848] rounded px-2 py-1.5 text-xs text-[#EEEEEE]';
   const effectiveLineColor = background === 'white' && lineColor === '#F8FAFC' ? '#1F2937' : lineColor;
   useEffect(() => { setFocusedPartId(null); }, [selectedPartId, target, vehicleName]);
+  useEffect(() => { setReferenceTargetId(null); }, [reference]);
+  useEffect(() => {
+    setProjecting(false);
+    setProjected(null);
+    setProjectionError('');
+    return () => { workerRef.current?.terminate(); workerRef.current = null; };
+  }, [surfaceParts]);
+  useEffect(() => {
+    const clicked = reference?.islands.find(island => island.id === selectedUvIslandId);
+    if (clicked?.textureTarget) { setReferenceTargetId(clicked.textureTarget); setPreview('template'); }
+  }, [reference, selectedUvIslandId]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !target) return;
-    const detail = focusedPartId ? uvLayoutAnalysis?.boneIslands?.filter((island) => island.partId === focusedPartId && normalizeTextureTarget(island.textureTarget || '') === normalizeTextureTarget(target)) : null;
+    const detail = focusedPartId ? analysis?.boneIslands?.filter((island) => island.partId === focusedPartId && normalizeTextureTarget(island.textureTarget || '') === normalizeTextureTarget(target)) : null;
     const scale = detail?.length ? 4096 / Math.max(size.width, size.height) : Math.min(1, 1024 / Math.max(size.width, size.height));
     canvas.width = Math.max(1, Math.round(size.width * scale));
     canvas.height = Math.max(1, Math.round(size.height * scale));
-    renderVehicleUvTemplateToCanvas(canvas, null, detail?.length ? { ...uvLayoutAnalysis!, boneIslands: detail } : uvLayoutAnalysis, {
+    renderVehicleUvTemplateToCanvas(canvas, null, detail?.length && analysis ? { ...analysis, boneIslands: detail } : analysis, {
       uvDisplayMode: mode,
       targetTextureName: target,
       templateStyle: background,
@@ -99,10 +127,37 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
         canvas.getContext('2d')!.drawImage(copy, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       }
     }
-  }, [uvLayoutAnalysis, target, size.width, size.height, mode, background, effectiveLineColor, labels, guides, selectedUvIslandId, preview, focusedPartId]);
+  }, [analysis, target, size.width, size.height, mode, background, effectiveLineColor, labels, guides, selectedUvIslandId, preview, focusedPartId]);
 
-  const exportTemplate = (overlay = false) => {
-    if (!canExport || !target) return;
+  const generateProjection = () => {
+    if (workerRef.current) return;
+    setProjecting(true);
+    setProjectionError('');
+    try {
+      const worker = new Worker(new URL('../workers/bodyUvProjection.worker.ts', import.meta.url), { type: 'module' });
+      workerRef.current = worker;
+      const finish = (result: BodyUvProjectionResponse) => {
+        if (workerRef.current !== worker) return;
+        worker.terminate();
+        workerRef.current = null;
+        setProjecting(false);
+        if ('error' in result) setProjectionError(result.error);
+        else { setProjected({ source: surfaceParts, body: result.body }); setPreview('template'); }
+      };
+      worker.onmessage = (event: MessageEvent<BodyUvProjectionResponse>) => finish(event.data);
+      worker.onerror = event => { event.preventDefault(); finish({ error: 'Body template generation failed.' }); };
+      // The worker receives a copy and never takes ownership of the imported geometry buffers.
+      worker.postMessage(surfaceParts);
+    } catch (error) {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+      setProjecting(false);
+      setProjectionError(error instanceof Error ? error.message : 'Body template generation failed.');
+    }
+  };
+
+  const exportTemplate = (overlay = false, includeMesh = false) => {
+    if (!target) return;
     onExportUvTemplatePng(overlay ? 'transparent' : background, {
       uvDisplayMode: mode,
       width: size.width,
@@ -112,6 +167,8 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
       guidesOnlyOverlay: overlay,
       wireframeColor: effectiveLineColor,
       targetTextureName: target,
+      projectedBody: projection || undefined,
+      includeMesh,
     });
   };
 
@@ -130,21 +187,28 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
       {advancedWarnings.map(warning => <p key={warning} role="note" className="text-[10px] text-[#E5B567]">{warning}</p>)}
 
       {editMode ? visualEditor : !target ? (
-        <p className="text-[#AAAAAA] py-4">Import a vehicle with an existing livery UV map to export its template.</p>
+        <div className="space-y-2 py-2">
+          <p className="text-[#AAAAAA]">{uvLayoutAnalysis ? 'No usable body UV outlines were found in this model.' : 'Import a YFT, YDR or OBJ model to export a template.'}</p>
+          {reference?.needsProjection && (
+            <button type="button" className="w-full rounded bg-[#4772B3] hover:bg-[#5682C4] disabled:opacity-40 py-2 font-semibold text-white"
+              onClick={generateProjection} disabled={projecting}>{projecting ? 'Projecting body panels…' : 'Generate Body Template'}</button>
+          )}
+          {projectionError && <p role="alert" className="text-[#FFB35C]">{projectionError}</p>}
+        </div>
       ) : (
         <>
-          <label className="block space-y-1">
-            <span>Livery texture</span>
-            <select aria-label="Livery texture" data-testid="livery-texture-target" className={fieldClass} value={target} onChange={(event) => onSelectTextureTarget(event.target.value)}>
-              {targets.map((item) => <option key={item.textureName} value={item.textureName}>{item.textureName}</option>)}
+          {projection ? <p className="font-medium text-white">Projected body template</p> : <label className="block space-y-1">
+            <span>{reference ? 'Body UV map' : 'Livery texture'}</span>
+            <select aria-label={reference ? 'Body UV map' : 'Livery texture'} data-testid="livery-texture-target" className={fieldClass} value={target} onChange={(event) => (reference ? setReferenceTargetId : onSelectTextureTarget)(event.target.value)}>
+              {targets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select>
-          </label>
+          </label>}
           <div className="grid grid-cols-2 gap-2">
             <label className="space-y-1">
               <span>Size</span>
-              <select aria-label="Template size" className={fieldClass} value={resolution} onChange={(event) => setResolution(event.target.value === 'original' ? 'original' : Number(event.target.value))}>
-                <option value="original" data-testid="tpl-res-original">{source ? `Original (${source.width} x ${source.height})` : 'Original (load YTD)'}</option>
-                <option value={2048}>2048 px</option>
+              <select aria-label="Template size" className={fieldClass} value={!source && resolution === 2048 ? 'original' : resolution} onChange={(event) => setResolution(event.target.value === 'original' ? 'original' : Number(event.target.value))}>
+                <option value="original" data-testid="tpl-res-original">{source ? `Original (${source.width} x ${source.height})` : 'Default (2048 x 2048)'}</option>
+                {source && <option value={2048}>2048 px</option>}
                 <option value={4096}>4096 px</option>
               </select>
             </label>
@@ -156,15 +220,23 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
               </select>
             </label>
           </div>
-          <button type="button" data-testid="btn-export-template-png" disabled={!canExport} onClick={() => exportTemplate()} className="w-full rounded bg-[#4772B3] hover:bg-[#5682C4] disabled:opacity-40 disabled:cursor-not-allowed py-2 font-semibold text-white flex items-center justify-center gap-2">
+          <button type="button" data-testid="btn-export-template-png" onClick={() => exportTemplate()} className="w-full rounded bg-[#4772B3] hover:bg-[#5682C4] py-2 font-semibold text-white flex items-center justify-center gap-2">
             <Download className="w-4 h-4" />Export Template PNG
           </button>
-          {!canExport && <p className="text-[#AAAAAA]">Load the matching YTD, or choose 2048 / 4096 px.</p>}
+          {projection && (
+            <>
+              <button type="button" onClick={() => exportTemplate(false, true)} className="w-full rounded border border-[#5682C4] py-1.5 hover:bg-[#3D3D3D]">Export Mapped OBJ + PNG</button>
+              <p className="text-[#AAAAAA]">The PNG fits the companion OBJ. Applying it to a YFT requires installing the new UVs and a paint material. Faces within one projection can share pixels.</p>
+            </>
+          )}
+          {reference && !projection && <p className="text-[#AAAAAA]">{sourceName
+            ? 'Body UV reference for this material. Shared or tiled UVs can reuse the same pixels.'
+            : 'Body UV reference without a dedicated texture. The PNG is a guide to the existing coordinates.'}</p>}
 
           <div className="border border-[#3D3D3D] rounded overflow-hidden bg-[#181818]">
             <div className="flex gap-1 p-1 bg-[#303030]">
               <button type="button" aria-pressed={preview === 'template'} onClick={() => setPreview('template')} className={`flex-1 rounded py-1 ${preview === 'template' ? 'bg-[#4772B3] text-white' : 'hover:bg-[#3D3D3D]'}`}>Template</button>
-              <button type="button" aria-pressed={preview === 'livery'} disabled={!source?.dataUrl} onClick={() => setPreview('livery')} className={`flex-1 rounded py-1 disabled:opacity-40 ${preview === 'livery' ? 'bg-[#4772B3] text-white' : 'hover:bg-[#3D3D3D]'}`}>Existing livery</button>
+              <button type="button" aria-pressed={preview === 'livery' && Boolean(source?.dataUrl)} disabled={!source?.dataUrl} onClick={() => setPreview('livery')} className={`flex-1 rounded py-1 disabled:opacity-40 ${preview === 'livery' && source?.dataUrl ? 'bg-[#4772B3] text-white' : 'hover:bg-[#3D3D3D]'}`}>{reference ? 'Source texture' : 'Existing livery'}</button>
             </div>
             <div className="p-2" style={{ backgroundImage: effectiveLineColor === '#F8FAFC' && background === 'transparent' ? 'conic-gradient(#2A2A2A 25%, #1E1E1E 0 50%, #2A2A2A 0 75%, #1E1E1E 0)' : 'conic-gradient(#EEEEEE 25%, #CCCCCC 0 50%, #EEEEEE 0 75%, #CCCCCC 0)', backgroundSize: '16px 16px' }}>
               {preview === 'livery' && source?.dataUrl ? (
@@ -174,10 +246,10 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
               )}
             </div>
           </div>
-          <p className="text-[10px] text-[#999999]">{advancedEditCount ? 'Template matches the reopened edited model UVs. Export Ready-to-Paint to include the modified vehicle files.' : 'Original UV positions. Export leaves the model and existing livery unchanged.'}</p>
+          {!projection && <p className="text-[10px] text-[#999999]">{advancedEditCount ? 'Template matches the reopened edited model UVs. Export Ready-to-Paint to include the modified vehicle files.' : 'Original UV positions.'}</p>}
           {Boolean(shared) && <p className="text-[10px] text-[#E5B567]">Selected surfaces share texture pixels. Changes to those pixels affect every linked surface.</p>}
 
-          <SurfaceMaterialControls parts={surfaceParts} entries={ytdEntries} selectedPartId={selectedPartId} activeTarget={target} analysis={uvLayoutAnalysis} colors={surfaceColors} focused={Boolean(focusedPartId)} onSelectPart={onSelectPart} onFocus={(id) => { setPreview('template'); setFocusedPartId(id); }} onColor={onSharedSurfaceColor} />
+          {!reference && <SurfaceMaterialControls parts={surfaceParts} entries={ytdEntries} selectedPartId={selectedPartId} activeTarget={target} analysis={analysis} colors={surfaceColors} focused={Boolean(focusedPartId)} onSelectPart={onSelectPart} onFocus={(id) => { setPreview('template'); setFocusedPartId(id); }} onColor={onSharedSurfaceColor} />}
 
           <details className="border-t border-[#3D3D3D] pt-2">
             <summary className="cursor-pointer text-[#AAAAAA]">Optional guides &amp; diagnostics</summary>
@@ -197,7 +269,7 @@ export const UvMapStudio: React.FC<UvMapStudioProps> = ({
               </label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={labels} onChange={(event) => setLabels(event.target.checked)} />Panel labels</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={guides} onChange={(event) => setGuides(event.target.checked)} />Body height guide</label>
-              <button type="button" disabled={!canExport} onClick={() => exportTemplate(true)} className="border border-[#484848] rounded px-2 py-1 disabled:opacity-40 hover:bg-[#383838]">Export guides as separate PNG</button>
+              <button type="button" onClick={() => exportTemplate(true)} className="border border-[#484848] rounded px-2 py-1 hover:bg-[#383838]">Export guides as separate PNG</button>
             </div>
           </details>
         </>

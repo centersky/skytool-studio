@@ -4,6 +4,7 @@ import path from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { unzipSync, strFromU8 } from 'fflate';
 import { parseRsc7BinaryArchive } from '../src/utils/rsc7BinaryParser.ts';
+import { assertNativeExportMark } from './assert-native-export-mark.ts';
 
 const [modelPath, dictionaryPath] = process.argv.slice(2);
 if (!modelPath || !dictionaryPath) throw new Error('Usage: tsx scripts/verify-ready-to-paint-browser.ts model.yft textures.ytd');
@@ -62,7 +63,7 @@ try {
   ]);
   const file = path.join(destination, download.suggestedFilename()); await download.saveAs(file);
   const exported = unzipSync(await readFile(file)), report = JSON.parse(strFromU8(exported['validation-report.json']));
-  assert.deepEqual(exported[path.basename(modelPath)], new Uint8Array(await readFile(modelPath)));
+  await assertNativeExportMark(await readFile(modelPath), exported[path.basename(modelPath)]);
   assert.ok(exported[path.basename(dictionaryPath)]?.length);
   assert.equal(report.independentReader.status, 'passed');
   assert.ok(report.textures.every((texture: { dictionary: string }) => exported[texture.dictionary]?.length), 'Every exported livery must belong to a real output dictionary.');

@@ -11,7 +11,7 @@ Codex môže nadviazať týmto zadaním:
 
 > Pokračuj v existujúcom projekte Skytool. Najprv prečítaj AGENTS.md a docs/PROJECT.md.
 > Projekt nainštaluj a spusti podľa OTVORIT-V-CODEXE.md. Zachovaj existujúce funkcie
-> a pozastavené Livery Studio.
+> vrátane pracovného priestoru Livery Studio V1.
 
 Balík obsahuje aktuálnu aplikáciu, screenshoty, backend, projektové pravidlá pre Codex,
 Spec Kit skilly, špecifikácie, testy a setup skripty. Aktuálne má profilové menu,

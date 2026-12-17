@@ -1,11 +1,11 @@
 import React from 'react';
-import { Box, Paintbrush, Grid2X2, Circle, Zap, Camera } from 'lucide-react';
+import { Box, Paintbrush, Grid2X2, Circle, Zap, Layers, Camera } from 'lucide-react';
 import { STUDIO_WORKSPACES, type StudioWorkspaceId } from '../utils/studioWorkspace';
 import { StudioCreditsButton } from './StudioCredits';
 import { StudioProfileMenu, type StudioProfileProps } from './StudioProfileMenu';
 
-const icons = { model: Box, livery: Paintbrush, uv: Grid2X2, materials: Circle, lights: Zap, photoshoot: Camera };
-const legacyTestIds = { model: 'workspace-model', livery: 'toggle-ai-livery-studio-btn', uv: 'topbar-uv-template-maker-btn', materials: 'workspace-materials', lights: 'toggle-emergency-lights', photoshoot: 'toggle-photoshooting' };
+const icons = { model: Box, livery: Paintbrush, uv: Grid2X2, materials: Circle, lights: Zap, extras: Layers, photoshoot: Camera };
+const legacyTestIds = { model: 'workspace-model', livery: 'toggle-ai-livery-studio-btn', uv: 'topbar-uv-template-maker-btn', materials: 'workspace-materials', lights: 'toggle-emergency-lights', extras: 'workspace-extras', photoshoot: 'toggle-photoshooting' };
 
 export function StudioWorkspaceNavigation({ active, onSelect, locked }: { active: StudioWorkspaceId; onSelect: (id: StudioWorkspaceId) => void; locked?: boolean }) {
   return <nav aria-label="Skytool Workspaces" className="min-w-0 flex-1 self-stretch overflow-x-auto [scrollbar-width:none]">

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import type { EmergencyLight } from '../utils/emergencyLights';
+import type { ElsExtraCandidate, ElsExtraPreview } from '../utils/elsToNonEls';
 import { applyEmergencyLightPreview } from '../three/emergencyLights';
+import { createElsExtraOverlay, findVisibleElsExtra, ELS_EXTRA_LABEL_HEIGHT, ELS_EXTRA_LABEL_WIDTH } from '../three/elsExtraOverlay';
 import { hasDecalTextureUser, isDecalTextureTarget, isVehicleDecalShader } from '../utils/vehicleTextureAlpha';
 import { createEmergencyPlayback, stripEmergencyPlaybackFromExport, type EmergencyPlaybackController } from '../three/emergencyPlayback';
 import { createEmergencyBloom } from '../three/emergencyBloom';
@@ -62,6 +64,7 @@ import {
 } from '../utils/liveryUvMapper';
 import { encodeRgbaToDdsBinary } from '../utils/liveryKnowledgeLibrary';
 import { exportSceneToWavefrontObj } from '../three/sceneExport';
+import { SKYTOOL_EXPORT_MARK } from '../utils/skytoolExportMark';
 import { findUvIslandForTriangle } from '../utils/uvTopology';
 import { normalizeTextureTarget } from '../utils/uvTemplateRenderer';
 import { createPhotoStage, photoSubjectBounds, fitPhotoCamera, withoutPhotoHelpers, capturePhotoPng } from '../three/photoStudio';
@@ -69,10 +72,17 @@ import { withPhotoStageView } from '../three/photoStageVisibility';
 import { createPhotoLook } from '../three/photoLook';
 import type { OfflinePhotoRequest } from '../utils/offlinePhotoClient';
 import { photoDimensions, type PhotoSettings, type PhotoCameraRequest, type PhotoCaptureRequest } from '../utils/photoStudio';
+import { buildPlatePreview, type PlatePreview, type PlateSurface } from '../three/licensePlatePreview';
 
 export type CameraPresetId = 'perspective' | 'front' | 'side' | 'rear' | 'top' | 'wheel';
 export type ShadingModeId = 'pbr' | 'clay' | 'uv_checker' | 'wireframe';
 export type GizmoModeId = 'select' | 'translate' | 'rotate' | 'scale';
+
+export interface LiveryViewCaptureRequest {
+  id: number;
+  resolve: (views: { front: string; side: string; rear: string }) => void;
+  reject: (error: Error) => void;
+}
 
 interface Viewport3DProps {
   photoSettings?: PhotoSettings | null;
@@ -80,6 +90,14 @@ interface Viewport3DProps {
   photoCaptureRequest?: PhotoCaptureRequest | null;
   onPhotoComplete?: (error: string | null) => void;
   offlinePhotoRequest?: OfflinePhotoRequest | null;
+  liveryCaptureRequest?: LiveryViewCaptureRequest | null;
+  elsExtraPreview?: ElsExtraPreview[] | null;
+  elsExtraCandidates?: ElsExtraCandidate[];
+  onPickElsExtra?: (bone: string) => void;
+  platePreview?: PlatePreview | null;
+  onPickPlateSurface?: (surface: PlateSurface) => void;
+  onPlatePreviewError?: (error: string) => void;
+  plateCameraRequest?: { side: 'front' | 'rear' } | null;
   emergencyPlaybackEnabled?: boolean;
   emergencyPlaybackMode?: EmergencyPlaybackMode;
   emergencyPlaybackStrength?: number;
@@ -113,8 +131,10 @@ interface Viewport3DProps {
   ytdEntries?: YtdTextureEntry[];
   customTextureBinding: { image: HTMLImageElement; targetTextureName: string | null } | null;
   activeLiveryTextureTarget?: string | null;
+  liveryStudioPreview?: { image: HTMLImageElement; targetTextureName: string } | null;
   textureTransform?: LiveryTextureTransform;
   uvLayoutAnalysis?: VehicleUvLayoutAnalysis | null;
+  showBodyUvTemplates?: boolean;
   customPartGeometries: Map<string, ParsedYftPartGeometry>;
   geometryRevision: number;
   importedGlbFile: File | null;
@@ -160,10 +180,12 @@ const _targetCameraPos = new THREE.Vector3(3.8, 1.85, 4.2);
 const _targetLookAt = new THREE.Vector3(0, 0.55, 0);
 
 export const Viewport3D: React.FC<Viewport3DProps> = ({
-  photoSettings = null, photoCameraRequest = null, photoCaptureRequest = null, onPhotoComplete, offlinePhotoRequest = null,
+  photoSettings = null, photoCameraRequest = null, photoCaptureRequest = null, onPhotoComplete, offlinePhotoRequest = null, liveryCaptureRequest = null,
   emergencyPlaybackEnabled = false, emergencyPlaybackMode = 'flashing', emergencyPlaybackStrength = 2,
   emergencyControls = EMPTY_EMERGENCY_CONTROLS,
   emergencyLights = [], emergencyEdits = {}, emergencySelected = [], emergencyMatchShade = false, onSelectEmergencyPart,
+  elsExtraPreview = null, elsExtraCandidates, onPickElsExtra,
+  platePreview = null, onPickPlateSurface, onPlatePreviewError, plateCameraRequest = null,
   uvEditPreview = null, uvEditSelection = null, onSelectUvTriangle,
   parts,
   materials,
@@ -186,8 +208,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   ytdEntries = [],
   customTextureBinding,
   activeLiveryTextureTarget = null,
+  liveryStudioPreview = null,
   textureTransform = DEFAULT_LIVERY_TEXTURE_TRANSFORM,
   uvLayoutAnalysis = null,
+  showBodyUvTemplates = false,
   customPartGeometries,
   geometryRevision,
   importedGlbFile,
@@ -216,6 +240,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   frameSelectedTrigger = 0,
 }) => {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const elsExtraLabelsRef = useRef(new Map<string, SVGGElement>());
+  const elsExtraLeadersRef = useRef(new Map<string, SVGGElement>());
+  const elsExtraBones = React.useMemo(() =>
+    new Map(elsExtraCandidates?.map(({ bone }) => [bone.toLowerCase(), bone])), [elsExtraCandidates]);
   const [marqueeBox, setMarqueeBox] = React.useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
 
   const customTextureImage = getBoundLiveryImage(customTextureBinding, activeLiveryTextureTarget);
@@ -223,6 +251,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     photoSettings,
     onSelectEmergencyPart,
     emergencyLights,
+    elsExtraPreview,
+    elsExtraBones,
+    onPickElsExtra,
+    onPickPlateSurface,
     uvEditPreview,
     onSelectUvTriangle,
     parts,
@@ -251,6 +283,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     onSelectPanel,
     onSelectUvIsland,
     uvLayoutAnalysis,
+    showBodyUvTemplates,
     onPartTransformChange,
     onSelectedMeshUpdated,
     onContextMenuRequest,
@@ -267,6 +300,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     photoSettings,
     onSelectEmergencyPart,
     emergencyLights,
+    elsExtraPreview,
+    elsExtraBones,
+    onPickElsExtra,
+    onPickPlateSurface,
     uvEditPreview,
     onSelectUvTriangle,
     parts,
@@ -295,6 +332,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     onSelectPanel,
     onSelectUvIsland,
     uvLayoutAnalysis,
+    showBodyUvTemplates,
     onPartTransformChange,
     onSelectedMeshUpdated,
     onContextMenuRequest,
@@ -364,6 +402,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     scene.background = new THREE.Color('#3D3D3D');
     scene.fog = new THREE.FogExp2('#3D3D3D', 0.018);
     sceneRef.current = scene;
+    const elsExtraOverlay = createElsExtraOverlay();
+    scene.add(elsExtraOverlay.group);
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 150);
     cameraRef.current = camera;
@@ -979,6 +1019,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const allMeshes = collectVisibleMeshes(false);
       const hits = raycaster.intersectObjects(allMeshes, false);
 
+      if (e.button === 0 && stateRef.current.onPickPlateSurface) {
+        const hit = hits.find(item => item.face && item.object.userData.isImportedVehicleMesh);
+        if (hit?.face) {
+          const point = hit.object.worldToLocal(hit.point.clone());
+          const normal = hit.face.normal.clone().normalize();
+          stateRef.current.onPickPlateSurface({ center: [point.x, point.y, point.z], normal: [normal.x, normal.y, normal.z],
+            bone: hit.object.userData.boneName || '' });
+        }
+        return;
+      }
+
       if (e.button === 2) {
         if (!stateRef.current.photoSettings && stateRef.current.onContextMenuRequest && !stateRef.current.onSelectUvTriangle) {
           const hitPartId = (hits[0]?.object.userData.partId as string | undefined) || null;
@@ -992,6 +1043,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
 
       const tool = stateRef.current.activeLeftTool;
+      const { elsExtraBones, onPickElsExtra } = stateRef.current;
+      if (e.button === 0 && onPickElsExtra && elsExtraBones.size) {
+        const visibleExtra = findVisibleElsExtra(hits, elsExtraBones);
+        // The diagnostic preview draws these exact triangles through their housing.
+        // An already-highlighted emitter can be picked where that overlay is visible.
+        const overlayHit = visibleExtra ? undefined
+          : raycaster.intersectObjects(elsExtraOverlay.group.children.filter(mesh => mesh.visible), false)[0];
+        const bone = visibleExtra ?? (overlayHit && elsExtraBones.get(overlayHit.object.name.toLowerCase()));
+        if (bone) { onPickElsExtra(bone); return; }
+      }
       if (!stateRef.current.photoSettings && !stateRef.current.onSelectEmergencyPart && !stateRef.current.onSelectUvTriangle) {
         if (tool === 'cursor') {
           const picked = raycastSurfaceOrPlane(e.clientX, e.clientY, false);
@@ -1085,7 +1146,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           stateRef.current.onSelectEmergencyPart(hitPartId, e.shiftKey || e.ctrlKey || e.metaKey); return;
         }
         if (hitPartId) stateRef.current.onSelectUvTriangle?.({ partId: hitPartId, triangleIndex: hit.faceIndex ?? -1 });
-        const island = findUvIslandForTriangle(stateRef.current.uvLayoutAnalysis?.boneIslands || [], hitPartId, hit.faceIndex ?? -1);
+        const { uvLayoutAnalysis, showBodyUvTemplates } = stateRef.current;
+        const islands = (showBodyUvTemplates ? uvLayoutAnalysis?.bodyUvTemplates?.islands : undefined) ?? uvLayoutAnalysis?.boneIslands ?? [];
+        const island = findUvIslandForTriangle(islands, hitPartId, hit.faceIndex ?? -1);
         stateRef.current.onSelectUvIsland?.(island?.id || null);
         if (hitPartId) {
           dirtyFramesRef.current = 2;
@@ -1219,10 +1282,32 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       moving = emergencyPlaybackRef.current?.update((now - emergencyPlaybackStartedRef.current) / 1000) || moving;
       if (!moving && !controlsChanged && !isTransformDraggingRef.current && dirtyFramesRef.current <= 0) return;
       dirtyFramesRef.current = Math.max(0, dirtyFramesRef.current-1);
+      const placements = elsExtraOverlay.update(nodesRef.current, current.elsExtraPreview, camera, container.clientWidth, container.clientHeight);
+      for (const [bone, label] of elsExtraLabelsRef.current) {
+        const placement = placements.find(item => item.bone === bone);
+        const leader = elsExtraLeadersRef.current.get(bone);
+        const visibility = placement ? 'visible' : 'hidden';
+        label.setAttribute('visibility', visibility);
+        leader?.setAttribute('visibility', visibility);
+        if (!placement) continue;
+        const { left, top, x, y } = placement;
+        label.setAttribute('transform', `translate(${left}, ${top})`);
+        if (leader) {
+          const line = leader.children[0], dot = leader.children[1];
+          line.setAttribute('x1', String(left + ELS_EXTRA_LABEL_WIDTH / 2));
+          line.setAttribute('y1', String(top + ELS_EXTRA_LABEL_HEIGHT / 2));
+          line.setAttribute('x2', String(x)); line.setAttribute('y2', String(y));
+          dot.setAttribute('cx', String(x)); dot.setAttribute('cy', String(y));
+        }
+      }
       const selectedGroup = nodesRef.current?.partGroups.get(current.selectedPartId);
-      if (selectedGroup && selectionBoxHelperRef.current) {
-        selectionBoxHelperRef.current.setFromObject(selectedGroup);
-        selectionBoxHelperRef.current.visible = selectedGroup.visible;
+      const highlightingExtras = elsExtraOverlay.group.children.some(mesh => mesh.visible);
+      const selectionOutline = nodesRef.current?.rootGroup.children.find(object => object.name === '__blender_selection_outline__');
+      if (selectionOutline) selectionOutline.visible = !highlightingExtras;
+      const box = selectionBoxHelperRef.current;
+      if (box) {
+        box.visible = Boolean(current.showOverlays && !highlightingExtras && selectedGroup?.visible);
+        if (box.visible && selectedGroup) box.setFromObject(selectedGroup);
       }
       draw();
     };
@@ -1236,6 +1321,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       rendererRef.current = null; cameraRef.current = null; orbitRef.current = null; drawRef.current = null;
       emergencyPlaybackRef.current?.dispose(); emergencyPlaybackRef.current = null;
       emergencyBloomRef.current?.dispose(); emergencyBloomRef.current = null;
+      elsExtraOverlay.dispose();
       resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -1260,6 +1346,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       targetLiveryTexturesRef.current.clear();
     };
   }, []);
+
+  useEffect(() => { dirtyFramesRef.current = 2; }, [elsExtraPreview]);
 
   // 2. Rebuild vehicle / scene geometry when part list OR uploaded YFT/OBJ geometryRevision changes
   useEffect(() => {
@@ -1293,6 +1381,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       scene.add(built.rootGroup);
     }
   }, [rigState.presetId, geometryRevision, parts, materials, customPartGeometries]);
+
+  useEffect(() => {
+    const nodes = nodesRef.current;
+    if (!nodes || !platePreview?.mounts.length) return;
+    let active = true;
+    let installed: Awaited<ReturnType<typeof buildPlatePreview>> | undefined;
+    void buildPlatePreview(platePreview).then(preview => {
+      if (!active || nodesRef.current !== nodes) { preview.dispose(); return; }
+      installed = preview;
+      const base = nodes.partBasePositions.values().next().value;
+      if (base) preview.root.position.copy(base);
+      nodes.rootGroup.add(preview.root);
+      dirtyFramesRef.current = 2;
+    }).catch(error => { if (active) onPlatePreviewError?.(error instanceof Error ? error.message : 'Slovak plate preview failed.'); });
+    return () => { active = false; installed?.dispose(); dirtyFramesRef.current = 2; };
+  }, [platePreview, geometryRevision, rigState.presetId, parts, onPlatePreviewError]);
 
   // 2b. Decode & cache THREE.Texture objects for all uploaded .YTD / .YFT texture dictionary entries
   useEffect(() => {
@@ -1369,7 +1473,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const nodes = nodesRef.current;
     if (!liveryCanvas || !liveryTex || !carbonTex || !tireTex || !nodes) return;
 
-    const activeImage = customTextureImage || findExactTexture(ytdTexturesMapRef.current, activeLiveryTextureTarget)?.image as HTMLImageElement | undefined;
+    const renderTarget = liveryStudioPreview?.targetTextureName ?? activeLiveryTextureTarget;
+    const activeImage = liveryStudioPreview?.image || customTextureImage || findExactTexture(ytdTexturesMapRef.current, renderTarget)?.image as HTMLImageElement | undefined;
     // Preserve native dimensions, including non-square images.
     const targetResW =
       activeImage && activeImage.naturalWidth > 0
@@ -1393,23 +1498,23 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       secondaryColor: primaryPaint.secondaryColor,
       pearlescentColor: primaryPaint.pearlescentColor,
       dirtLevel: primaryPaint.dirtLevel,
-      liveryPreset,
-      stamps,
-      photoshopLayers,
+      liveryPreset: liveryStudioPreview ? 'clean_factory' : liveryPreset,
+      stamps: liveryStudioPreview ? [] : stamps,
+      photoshopLayers: liveryStudioPreview ? [] : photoshopLayers,
       customImage: activeImage || null,
-      textureTransform,
+      textureTransform: liveryStudioPreview ? undefined : textureTransform,
       uvAnalysis: uvLayoutAnalysis,
-      targetTextureName: activeLiveryTextureTarget,
+      targetTextureName: renderTarget,
       showUvCheckerOnModel: shadingMode === 'uv_checker',
       showUvSeamGridOverlay: showUvSeamGrid,
-      preserveSourceAlpha: isDecalTextureTarget(sourceParts, activeLiveryTextureTarget),
+      preserveSourceAlpha: isDecalTextureTarget(sourceParts, renderTarget),
     });
     liveryTex.needsUpdate = true;
 
     // Separate texture domains prevent island edits bleeding into another material's texture.
     const targetTextures = new Map<string, THREE.Texture>();
     const decalTextures = new Map<string, THREE.Texture>();
-    if (activeLiveryTextureTarget) targetTextures.set(normalizeTextureTarget(activeLiveryTextureTarget), liveryTex);
+    if (renderTarget) targetTextures.set(normalizeTextureTarget(renderTarget), liveryTex);
     const validTargets = new Set<string>();
     for (const target of uvLayoutAnalysis?.paintableTextureTargets || []) {
       const name = normalizeTextureTarget(target.textureName);
@@ -1450,13 +1555,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (!name || decalTextures.has(name)) continue;
       if (isDecalTextureTarget(sourceParts, name)) { const texture = targetTextures.get(name); if (texture) decalTextures.set(name, texture); continue; }
       const cacheKey = `decal:${name}`; validTargets.add(cacheKey);
-      const image = name === normalizeTextureTarget(activeLiveryTextureTarget || '') ? activeImage : ytdTexturesMapRef.current.get(name)?.image as HTMLImageElement | undefined;
+      const isActiveTarget = name === normalizeTextureTarget(renderTarget || '');
+      const isDraft = Boolean(liveryStudioPreview && isActiveTarget);
+      const image = isActiveTarget ? activeImage : ytdTexturesMapRef.current.get(name)?.image as HTMLImageElement | undefined;
       let cached = targetLiveryTexturesRef.current.get(cacheKey);
       if (!cached) { const canvas = document.createElement('canvas'), texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping; cached = { canvas, texture }; targetLiveryTexturesRef.current.set(cacheKey, cached); }
       cached.canvas.width = image?.naturalWidth || image?.width || 1024; cached.canvas.height = image?.naturalHeight || image?.height || 1024;
       renderLiveryToCanvas(cached.canvas, { baseColor: primaryPaint.baseColor, secondaryColor: primaryPaint.secondaryColor, pearlescentColor: primaryPaint.pearlescentColor, dirtLevel: primaryPaint.dirtLevel,
-        liveryPreset, stamps, photoshopLayers, customImage: image || null, uvAnalysis: uvLayoutAnalysis, targetTextureName: name, preserveSourceAlpha: true,
-        textureTransform: name === normalizeTextureTarget(activeLiveryTextureTarget || '') ? textureTransform : undefined });
+        liveryPreset: isDraft ? 'clean_factory' : liveryPreset,
+        stamps: isDraft ? [] : stamps,
+        photoshopLayers: isDraft ? [] : photoshopLayers,
+        customImage: image || null, uvAnalysis: uvLayoutAnalysis, targetTextureName: name, preserveSourceAlpha: true,
+        textureTransform: isActiveTarget && !isDraft ? textureTransform : undefined });
       cached.texture.needsUpdate = true; decalTextures.set(name, cached.texture);
     }
     for (const [name, cached] of targetLiveryTexturesRef.current) {
@@ -1571,6 +1681,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     ytdTexLoadedCount,
     customTextureBinding,
     activeLiveryTextureTarget,
+    liveryStudioPreview,
     textureTransform,
     uvLayoutAnalysis,
     shadingMode,
@@ -1603,7 +1714,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
     }
     dirtyFramesRef.current = 2;
-  }, [uvEditPreview, geometryRevision, selectedPartId, materials, textureTransform, ytdTexLoadedCount, shadingMode, parts, uvLayoutAnalysis, customTextureBinding, activeLiveryTextureTarget, rigState, showUvSeamGrid, showOverlays, xRayMode]);
+  }, [uvEditPreview, geometryRevision, selectedPartId, materials, textureTransform, ytdTexLoadedCount, shadingMode, parts, uvLayoutAnalysis, customTextureBinding, activeLiveryTextureTarget, liveryStudioPreview, rigState, showUvSeamGrid, showOverlays, xRayMode]);
 
   useEffect(() => {
     const overlays: THREE.Mesh[] = [];
@@ -1710,6 +1821,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     cameraPresetTransitionRef.current = true;
   }, [cameraPreset]);
 
+  useEffect(() => {
+    const camera = cameraRef.current, controls = orbitRef.current, nodes = nodesRef.current;
+    if (!plateCameraRequest || !camera || !controls || !nodes) return;
+    const bounds = photoSubjectBounds(nodes);
+    if (bounds.isEmpty()) return;
+    const fitted = camera.clone();
+    const target = fitPhotoCamera(fitted, bounds, plateCameraRequest.side);
+    cameraPresetTransitionRef.current = false;
+    camera.position.copy(fitted.position).lerp(target, .13);
+    controls.target.copy(target);
+    controls.update();
+    dirtyFramesRef.current = 2;
+  }, [plateCameraRequest]);
+
   // 5b. Frame Selected Part (Numpad . / F)
   useEffect(() => {
     if (!frameSelectedTrigger || photoSettings) return;
@@ -1813,6 +1938,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
     } else if (format === 'glb') {
       const exportRoot = nodesRef.current.rootGroup.clone(true);
+      exportRoot.userData = { ...exportRoot.userData, exportProvenance: SKYTOOL_EXPORT_MARK };
+      exportRoot.getObjectByName('__license_plate_preview__')?.removeFromParent();
       stripEmergencyPlaybackFromExport(exportRoot, emergencyPlaybackRef.current?.originalMaterials);
       void import('three/addons/exporters/GLTFExporter.js').then(({ GLTFExporter }) => new GLTFExporter().parse(
         exportRoot,
@@ -2010,6 +2137,77 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }).catch(error => onPhotoComplete?.(error instanceof Error ? error.message : 'Could not save the photo. Try HD.')).finally(() => { dirtyFramesRef.current = 2; });
   }, [photoCaptureRequest]);
 
+  const liveryCaptureIdRef = useRef(0);
+  useEffect(() => {
+    if (!liveryCaptureRequest || liveryCaptureRequest.id === liveryCaptureIdRef.current) return;
+    liveryCaptureIdRef.current = liveryCaptureRequest.id;
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const nodes = nodesRef.current;
+    if (!renderer || !scene || !nodes) {
+      liveryCaptureRequest.reject(new Error('The 3D viewport is not ready to capture vehicle views.'));
+      return;
+    }
+    const gl = renderer.getContext();
+    if (gl.isContextLost()) {
+      liveryCaptureRequest.reject(new Error('The 3D graphics context is unavailable. Reload the viewport and retry.'));
+      return;
+    }
+    const width = 640;
+    const height = 400;
+    const prevSize = renderer.getSize(new THREE.Vector2());
+    const prevRatio = renderer.getPixelRatio();
+    const prevViewport = renderer.getViewport(new THREE.Vector4());
+    const prevScissor = renderer.getScissor(new THREE.Vector4());
+    const prevScissorTest = renderer.getScissorTest();
+    const prevTarget = renderer.getRenderTarget();
+    try {
+      const bounds = photoSubjectBounds(nodes);
+      const captureCamera = new THREE.PerspectiveCamera(32, width / height, 0.05, 160);
+      const hiddenRoots = [
+        overlaysGroupRef.current,
+        selectionBoxHelperRef.current,
+        transformControlsRef.current?.getHelper(),
+        nodes.editModeOverlayGroup,
+        nodes.uvSeamOverlayGroup,
+      ].filter(Boolean) as THREE.Object3D[];
+
+      const snapshotCanvas = document.createElement('canvas');
+      snapshotCanvas.width = width;
+      snapshotCanvas.height = height;
+      const ctx = snapshotCanvas.getContext('2d');
+      if (!ctx) throw new Error('2D snapshot canvas is unavailable.');
+
+      renderer.setRenderTarget(null);
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      renderer.setViewport(0, 0, width, height);
+      renderer.setScissorTest(false);
+
+      const views = { front: '', side: '', rear: '' };
+      withoutPhotoHelpers(scene, hiddenRoots, () => {
+        for (const view of ['front', 'side', 'rear'] as const) {
+          fitPhotoCamera(captureCamera, bounds, view);
+          renderer.render(scene, captureCamera);
+          ctx.clearRect(0, 0, width, height);
+          ctx.drawImage(renderer.domElement, 0, 0, width, height);
+          views[view] = snapshotCanvas.toDataURL('image/jpeg', 0.86);
+        }
+      });
+      liveryCaptureRequest.resolve(views);
+    } catch (error) {
+      liveryCaptureRequest.reject(error instanceof Error ? error : new Error('Failed to capture vehicle views.'));
+    } finally {
+      renderer.setPixelRatio(prevRatio);
+      renderer.setSize(prevSize.x, prevSize.y, false);
+      renderer.setRenderTarget(prevTarget);
+      renderer.setViewport(prevViewport);
+      renderer.setScissor(prevScissor);
+      renderer.setScissorTest(prevScissorTest);
+      dirtyFramesRef.current = 2;
+    }
+  }, [liveryCaptureRequest]);
+
   return (
     <div className="w-full h-full relative select-none">
       <div
@@ -2024,6 +2222,26 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }}
         className="w-full h-full relative select-none"
       />
+      {elsExtraPreview && elsExtraPreview.length > 0 && (
+        <svg className="absolute inset-0 w-full h-full pointer-events-none z-20" aria-label="ELS extras in 3D">
+          {elsExtraPreview.map(({ bone }) => (
+            <g key={`leader-${bone}`} visibility="hidden"
+              ref={node => { if (node) elsExtraLeadersRef.current.set(bone, node); else elsExtraLeadersRef.current.delete(bone); }}>
+              <line stroke="#FFB35C" strokeWidth="1.5" />
+              <circle r="3" fill="#FFB35C" stroke="#181818" />
+            </g>
+          ))}
+          {elsExtraPreview.map(({ bone, targetSiren, tentative }) => (
+            <g key={bone} data-testid={`els-viewport-${bone.toLowerCase()}`} visibility="hidden"
+              ref={node => { if (node) elsExtraLabelsRef.current.set(bone, node); else elsExtraLabelsRef.current.delete(bone); }}>
+              <rect width={ELS_EXTRA_LABEL_WIDTH} height={ELS_EXTRA_LABEL_HEIGHT} rx="4" fill="#201C17" stroke="#FFB35C" />
+              <text x={ELS_EXTRA_LABEL_WIDTH / 2} y="14.5" textAnchor="middle" fill="#FFE0BB" className="font-mono font-semibold text-[11px]">
+                {bone}{targetSiren ? ` → siren${targetSiren}${tentative ? '?' : ''}` : ''}
+              </text>
+            </g>
+          ))}
+        </svg>
+      )}
       {marqueeBox && (
         <div
           data-testid="viewport-marquee-box"

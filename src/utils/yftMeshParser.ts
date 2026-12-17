@@ -16,6 +16,7 @@ import type {
   ExtractedRsc7Bone,
   ExtractedRsc7MeshPart,
   ExtractedRsc7Texture,
+  Rsc7ParseResult,
 } from './rsc7BinaryParser.ts';
 import {
   computeBoneAwareGlobalVehicleUvs,
@@ -59,6 +60,7 @@ export interface ParsedYftVehicleModel {
   diagnosticMessage: string;
   uvLayoutAnalysis?: VehicleUvLayoutAnalysis;
   skeletonBones?: ExtractedRsc7Bone[];
+  sourceSpace?: { scale: number; offset: [number, number, number] };
 }
 
 /**
@@ -343,7 +345,8 @@ function splitMonolithicVehicleBodyIntoStructure(
  */
 export async function parseUploadedVehicleBuffer(
   filename: string,
-  buffer: ArrayBuffer
+  buffer: ArrayBuffer,
+  parsedArchive?: Rsc7ParseResult,
 ): Promise<ParsedYftVehicleModel> {
   const summary = parseYftFileBuffer(filename, buffer);
   const lower = filename.toLowerCase();
@@ -412,7 +415,7 @@ export async function parseUploadedVehicleBuffer(
   }
 
   // 3. Binary RSC7 .YFT / .YDR Decompression & Authentic grmGeometryQB / grcVertexBufferD3D Extraction
-  const rsc7Result = await parseRsc7BinaryArchive(filename, buffer);
+  const rsc7Result = parsedArchive ?? await parseRsc7BinaryArchive(filename, buffer);
   if (rsc7Result.geometryAudit?.geometries.some((geometry) => geometry.exclusions.some((exclusion) =>
     exclusion.reason === 'undecodable_vertex_or_index_buffer' || exclusion.reason === 'invalid_vertex_indices'
   ))) {
@@ -510,7 +513,8 @@ export async function parseUploadedVehicleBuffer(
     }
 
     const structuredParts = splitMonolithicVehicleBodyIntoStructure(rawParts);
-    const normalizedParts = normalizeMultiPartBounds(structuredParts);
+    const sourceSpace = { scale: 1, offset: [0, 0, 0] as [number, number, number] };
+    const normalizedParts = normalizeMultiPartBounds(structuredParts, sourceSpace);
     const uvLayoutAnalysis = inspectAndCorrectVehicleUvLayout(normalizedParts, {
       preserveAuthoredUvsWithoutMutation: true,
     });
@@ -527,6 +531,7 @@ export async function parseUploadedVehicleBuffer(
         ...summary,
         formatType: 'RSC7_BINARY_YFT',
         magicHeader: `RSC7 v${rsc7Result.version} (Decompressed)`,
+        exportMark: rsc7Result.exportMark,
         version: rsc7Result.version,
         boneCount: normalizedParts.length,
         lodHighVerts: totalVerts,
@@ -548,6 +553,7 @@ export async function parseUploadedVehicleBuffer(
       diagnosticMessage: rsc7Result.diagnosticMessage,
       uvLayoutAnalysis,
       skeletonBones: rsc7Result.bones,
+      sourceSpace,
     };
   }
 
@@ -1735,7 +1741,7 @@ export function instanceExtractedWheelMeshesToFourCorners(
   }));
 }
 
-function normalizeMultiPartBounds(parts: ParsedYftPartGeometry[]): ParsedYftPartGeometry[] {
+function normalizeMultiPartBounds(parts: ParsedYftPartGeometry[], sourceSpace?: NonNullable<ParsedYftVehicleModel['sourceSpace']>): ParsedYftPartGeometry[] {
   let minX = Infinity,
     minY = Infinity,
     minZ = Infinity;
@@ -1765,6 +1771,10 @@ function normalizeMultiPartBounds(parts: ParsedYftPartGeometry[]): ParsedYftPart
   const cz = (minZ + maxZ) / 2;
 
   if (scale !== 1.0 || Math.abs(minY) > 0.15 || Math.abs(cx) > 0.25 || Math.abs(cz) > 0.25) {
+    if (sourceSpace) {
+      sourceSpace.scale = scale;
+      sourceSpace.offset = [-cx * scale, -minY * scale, -cz * scale];
+    }
     for (const p of parts) {
       for (let i = 0; i < p.positions.length; i += 3) {
         p.positions[i] = (p.positions[i] - cx) * scale;

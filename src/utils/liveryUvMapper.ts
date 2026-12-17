@@ -149,6 +149,7 @@ export interface VehicleBoneUvIsland {
 }
 
 export interface VehicleUvLayoutAnalysis {
+  bodyUvTemplates?: import('./bodyUvTemplates.ts').BodyUvTemplates;
   layoutType: 'gta_3band_template' | 'authored_custom_atlas' | 'overlapping_mirrored' | 'unmapped';
   hasAuthoredUvs: boolean;
   hasSecondaryUvChannel?: boolean;

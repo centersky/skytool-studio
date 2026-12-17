@@ -94,7 +94,8 @@ export interface PackagedFiveMResource {
 export function packageFiveMResourceEntries(
   activeModelOrResourceName: string,
   assets: Iterable<[string, Uint8Array]>,
-  extras: Record<string, Uint8Array> = {}
+  extras: Record<string, Uint8Array> = {},
+  options: { fillMissingHighDetailModel?: boolean } = {}
 ): PackagedFiveMResource {
   const resourceName = deriveFiveMResourceName(activeModelOrResourceName);
   const entries: Record<string, Uint8Array> = {};
@@ -120,7 +121,7 @@ export function packageFiveMResourceEntries(
     }
   }
 
-  for (const base of baseYfts) {
+  for (const base of options.fillMissingHighDetailModel === false ? [] : baseYfts) {
     const hiName = base.name.replace(/\.yft$/i, '_hi.yft');
     if (!streamLower.has(hiName.toLowerCase())) {
       entries[`${resourceName}/stream/${hiName}`] = base.bytes;

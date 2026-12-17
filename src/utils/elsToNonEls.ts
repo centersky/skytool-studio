@@ -29,6 +29,35 @@ export interface ElsExtraCandidate {
   centroid?: [number, number, number];
 }
 
+export interface ElsExtraPreview {
+  bone: string;
+  targetSiren?: number;
+  tentative?: boolean;
+}
+
+export interface ElsExtraPickRequest {
+  bone: string;
+  assetFingerprint: string;
+}
+
+export function assignElsSirenSlots(
+  extras: readonly Pick<ElsExtraCandidate, 'bone'>[],
+  occupied: readonly number[],
+  selected: Readonly<Record<string, boolean>>,
+  includeBone?: string,
+): Map<string, number> {
+  const used = new Set(occupied);
+  const assignments = new Map<string, number>();
+  let slot = 1;
+  for (const { bone } of extras) {
+    if (!selected[bone] && bone !== includeBone) continue;
+    while (slot <= 20 && used.has(slot)) slot++;
+    if (slot > 20) break;
+    assignments.set(bone, slot++);
+  }
+  return assignments;
+}
+
 export interface ElsSirenMapping {
   sourceBone: string;
   targetSiren: number;

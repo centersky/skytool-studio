@@ -5,12 +5,21 @@
 1. Importuj pôvodný `.yft` a jeho `.ytd` alebo `.dds` textúru.
 2. Otvor **UV Template**. Predvolený náhľad zobrazuje iba obrysy skutočných UV ostrovov na bielom podklade.
 3. Vyber **Livery texture**. `rav4pz` používa `remap` a `remap_r`; každý má vlastnú šablónu. Interiér, sklo a ostatné nepolepové materiály sa neponúkajú.
-4. Vyber **Original**, **2048 px** alebo **4096 px**, biele alebo transparentné pozadie a klikni **Export Template PNG**. Original používa oba rozmery príslušnej textúry; bez nej vyber konkrétnu veľkosť.
+4. Vyber **Original**, **2048 px** alebo **4096 px**, biele alebo transparentné pozadie a klikni **Export Template PNG**. Original používa oba rozmery príslušnej textúry. Pri samostatnom importe modelu sa predvolí 2048 × 2048.
 5. Prepínač **Existing livery** ukáže načítaný polep príslušnej textúry. Export šablóny ho nemení ani nenahrádza v 3D.
 6. Voliteľné farebné obrysy, spoľahlivo identifikované názvy panelov a samostatný PNG s vodidlami sú v zbalenom **Optional guides & diagnostics**.
 7. Hotový PNG vráť cez hlavný import pri zvolenom livery cieli. Celý hárok má súradnice 0–1 a bez ručných transformácií sedí na pôvodné UV.
 
 **Technical Wireframe** zobrazuje všetky hrany trojuholníkov. Slúži na diagnostiku. Prepnutie režimu ani export nemenia UV modelu.
+
+Pre civilné vozidlo bez vyhradenej textúry polepu ponúkne **Body UV map** pôvodné UV obrysy
+bežnej textúry karosérie alebo UV kanál samotnej karosérie. Je to referenčný PNG a jeho výber
+nepridáva do YFT/YTD textúru polepu. Pri zdieľanej alebo opakovanej textúre môže viac dielov
+používať rovnaké pixely. Pri nedostatočnom pôvodnom mapovaní ponúkne **Generate Body Template**
+šesť projekcií existujúcej lakovanej geometrie. **Export Mapped OBJ + PNG** obsahuje karosériu
+s novými súradnicami, jej materiál a zhodnú šablónu. Pri použití v GTA vyžaduje pôvodný YFT
+samostatné nasadenie nových UV a kompatibilného materiálu. Plochy v jednej projekcii môžu
+zdieľať pixely. Civilná 407 SW s pôvodným `vehicle_paint1` bola overená touto cestou.
 
 **Body Height Guide** je priesečnica skutočných mesh trojuholníkov s vodorovnou rovinou vo výške 62 % výšky vozidla. Pomáha zarovnávať grafiku; nepredstavuje automaticky rozpoznanú fyzickú hranu karosérie. Je voliteľná a neovplyvňuje UV.
 

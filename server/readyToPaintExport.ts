@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { nativeAssetTool as tool, runNativeAssetTool as runCodeWalker } from './nativeAssetTool.ts';
 import { applyNativeUvEdits } from './nativeUv.ts';
+import { markNativeModelExports } from './modelExportMark.ts';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { DataUtils } from 'three';
@@ -22,11 +23,12 @@ function ensure(value: unknown, message: string): asserts value { if (!value) th
 export async function assetExportCapabilities() {
   const installed = await access(tool).then(() => true, () => false);
   const protocol = await readFile(path.join(path.dirname(tool), 'protocol-version.txt'), 'utf8').catch(() => '');
-  const available = installed && protocol.trim() === '2';
-  const nativeUv = available && (await readFile(path.join(path.dirname(tool), 'native-uv-layout-version.txt'), 'utf8').catch(() => '')).trim() === '1';
+  const markProtocol = await readFile(path.join(path.dirname(tool), 'export-mark-version.txt'), 'utf8').catch(() => '');
+  const available = installed && protocol.trim() === '2' && markProtocol.trim() === '1';
+  const nativeUv = installed && protocol.trim() === '2' && (await readFile(path.join(path.dirname(tool), 'native-uv-layout-version.txt'), 'utf8').catch(() => '')).trim() === '1';
   return { modeA: available, modeB: false, independentReader: available ? 'CodeWalker.Core' : null,
     advancedUv: nativeUv,
-    reason: available ? null : 'Install the native YTD writer and independent reader: powershell -ExecutionPolicy Bypass -File scripts/setup-asset-export.ps1', modeBReason: MODE_B_LIMITATION };
+    reason: available ? null : 'Install or update the native asset adapter using scripts/setup-asset-export.ps1.', modeBReason: MODE_B_LIMITATION };
 }
 
 /** Lossless BGRA8 with valid native mip levels, also for non-square source textures. */
@@ -259,7 +261,12 @@ export async function exportReadyToPaint(input: Uint8Array): Promise<{ filename:
     const suppliedNames = new Set(dictionaries.flatMap((d) => d.parsed.textures.map((t) => normalizeTextureTarget(t.name))));
     request.textures.forEach((t) => suppliedNames.add(normalizeTextureTarget(t.name)));
     const unresolvedTextureReferences = [...new Set(independent.models.flatMap((m) => m.textureReferences.filter((r) => !r.embedded && !suppliedNames.has(normalizeTextureTarget(r.texture))).map((r) => r.texture)))];
-    const report = { version: 1, mode: nativeUvReport ? 'B_bounded_native_uv_edit' : 'A_preserve_existing_uvs', createdAt: new Date().toISOString(), models: modelReports,
+    const marks = await markNativeModelExports(output);
+    const markedModels = modelReports.map(model => {
+      const exportMark = marks.find(mark => mark.name === model.name)!;
+      return { ...model, sha256: exportMark.sha256, originalBytesPreserved: model.originalBytesPreserved && !exportMark.added, exportMark };
+    });
+    const report = { version: 1, mode: nativeUvReport ? 'B_bounded_native_uv_edit' : 'A_preserve_existing_uvs', createdAt: new Date().toISOString(), models: markedModels,
       nativeUv: nativeUvReport,
       textures: textureReports, dictionaries: jobs.map((job, index) => ({ name: job.name, sha256: hash(output[job.name]),
         sourceTextures: independent.dictionaries[index].sourceTextures, exportedTextures: independent.dictionaries[index].exportedTextures,
@@ -267,17 +274,17 @@ export async function exportReadyToPaint(input: Uint8Array): Promise<{ filename:
         textureInventory: independent.dictionaries[index].textures.map((texture) => ({ name: texture.name,
           status: texture.updated ? (texture.originalSha256 ? 'replaced' : 'added') : 'preserved',
           sha256: texture.sha256, originalSha256: texture.originalSha256, levels: texture.levels })) })),
-      independentReader: { name: independent.reader, sourceCommit: independent.sourceCommit, status: 'passed', checks: ['YFT fragments reopened', 'Texture/sampler references matched', 'Decoded UV0/UV1 matched source buffers', 'YTDs reopened', 'Encoder input pixels matched; DXT5 payloads survived round trip; decoded RGB/alpha error measured', 'Unrelated texture payloads and metadata preserved'] },
+      independentReader: { name: independent.reader, sourceCommit: independent.sourceCommit, status: 'passed', checks: ['YFT fragments reopened', 'Texture/sampler references matched', 'Decoded UV0/UV1 matched source buffers', 'SKYTOOL drawable mark verified', 'YTDs reopened', 'Encoder input pixels matched; DXT5 payloads survived round trip; decoded RGB/alpha error measured', 'Unrelated texture payloads and metadata preserved'] },
       uvWriter: { modeB: nativeUvReport ? 'bounded_uv_material_edits_validated' : 'disabled', reason: MODE_B_LIMITATION },
       verification: { offline: 'passed', codeWalkerCore: 'passed', codeWalkerGui: 'not_run', openIV: 'not_run', fiveMRuntime: 'not_run' },
-      highDetailCompanion: request.models.some((name) => /_hi\.yft$/i.test(name)) ? (nativeUvReport?.models.some(model => /_hi\.yft$/i.test(String(model.name)) && model.modified) ? 'included_modified_and_validated' : 'included_byte_identical') : 'not_supplied',
+      highDetailCompanion: request.models.some((name) => /_hi\.yft$/i.test(name)) ? (nativeUvReport?.models.some(model => /_hi\.yft$/i.test(String(model.name)) && model.modified) ? 'included_modified_and_validated' : 'included_preserved_with_export_mark') : 'not_supplied',
       nativeGeometryExclusions: sourceModels.map(({ name, raw }) => ({ name, entries: raw.geometryAudit?.geometries.filter((entry) => entry.exclusions.length) || [] })),
       unresolvedTextureReferences, limitations: ['This is a vehicle asset update, not a new FiveM resource. Retain the original vehicle.meta, handling.meta, carcols, carvariations, shared dictionaries and resource manifest.', 'Unresolved references may require original shared/game dictionaries.', 'External tool GUI and in-game behavior have not been verified by offline checks.'] };
     output['validation-report.json'] = strToU8(JSON.stringify(report, null, 2));
-    output['README.txt'] = strToU8(`Ready-to-Paint Vehicle — Mode A\n\nThe YFT files are original, byte-identical assets. No fragment, collision, skeleton, window, extra or LOD data was rewritten.\nThe YTD files are real PC RSC7 texture dictionaries written and reopened by CodeWalker.Core. Selected livery textures use DXT5/BC3 compression with block-aligned mip levels compatible with the legacy reader; non-power-of-two sizes may retain a single level. All other source texture payloads and mipmaps remain unchanged.\n\nOpen the YFT and matching YTD in CodeWalker or import them into OpenIV. Keep the original vehicle resource metadata and shared texture dependencies. Place updated assets into the existing FiveM resource's stream directory and retain its original manifest/meta configuration.\n\nPaint the matching *_template.png at its exported resolution. Import the result into the studio under the same texture target and export again. *_livery.png is the lossless paint source. The YTD contains its DXT5-compressed version; compression errors are measured in the report. The guide template is never automatically baked into the livery.\n\nOffline validation passed. OpenIV GUI, CodeWalker GUI and FiveM runtime checks are NOT performed by this export. See validation-report.json for exact checks, missing companion files and unresolved shared texture references.\n`);
+    output['README.txt'] = strToU8(`Ready-to-Paint Vehicle — Mode A\n\nThe YFT assets carry a SKYTOOL marker in the root drawable's metadata. Authored geometry, UVs, textures, skeletons and LODs are preserved.\nThe YTD files are real PC RSC7 texture dictionaries written and reopened by CodeWalker.Core. Selected livery textures use DXT5/BC3 compression with block-aligned mip levels compatible with the legacy reader; non-power-of-two sizes may retain a single level. All other source texture payloads and mipmaps remain unchanged.\n\nOpen the YFT and matching YTD in CodeWalker or import them into OpenIV. Keep the original vehicle resource metadata and shared texture dependencies. Place updated assets into the existing FiveM resource's stream directory and retain its original manifest/meta configuration.\n\nPaint the matching *_template.png at its exported resolution. Import the result into the studio under the same texture target and export again. *_livery.png is the lossless paint source. The YTD contains its DXT5-compressed version; compression errors are measured in the report. The guide template is never automatically baked into the livery.\n\nOffline validation passed. OpenIV GUI, CodeWalker GUI and FiveM runtime checks are NOT performed by this export. See validation-report.json for exact checks, missing companion files and unresolved shared texture references.\n`);
     if (nativeUvReport) {
       output['native-uv-report.json'] = strToU8(JSON.stringify(nativeUvReport, null, 2));
-      output['README.txt'] = strToU8(`Ready-to-Paint Vehicle — bounded native UV editing\n\nSelected native UV coordinates and material mapping entries were modified in the real YFT resources. All resource bytes outside the approved edit ranges were preserved exactly. The models were independently reopened with CodeWalker.Core and UV/material mappings were verified. See native-uv-report.json and validation-report.json for each changed or unchanged supplied model and unsupported operations.\n\nThe YTD contains the checked paint textures; unrelated textures and mipmaps remain intact. Paint the matching template PNG and retain original FiveM metadata/shared dependencies. Missing hi companions are never generated.\n\nOffline validation passed. OpenIV GUI, CodeWalker GUI and FiveM runtime verification were not performed. General topology edits, new vertex attributes and shader cloning remain unsupported.\n`);
+      output['README.txt'] = strToU8(`Ready-to-Paint Vehicle — bounded native UV editing\n\nSelected native UV coordinates and material mapping entries were modified in the real YFT resources. The exported models carry a SKYTOOL provenance marker. CodeWalker.Core verified the UV/material mappings and mark. See native-uv-report.json and validation-report.json for the approved ranges and model checks.\n\nThe YTD contains the checked paint textures; unrelated textures and mipmaps remain intact. Paint the matching template PNG and retain original FiveM metadata/shared dependencies. Missing hi companions are never generated.\n\nOffline validation passed. OpenIV GUI, CodeWalker GUI and FiveM runtime verification were not performed. General topology edits, new vertex attributes and shader cloning remain unsupported.\n`);
     }
     return { filename: `${key}_ready_to_paint.zip`, bytes: zipSync(output, { level: 6 }) };
   } finally {

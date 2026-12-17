@@ -1,0 +1,7 @@
+# Verification
+
+- TypeScript lint and the production build passed. All 252 unit tests and 22 API tests passed.
+- The original request with `RNR1.yft`, `RNR1_hi.yft`, `RNR1.ytd` and the four Handlová photos reproduced HTTP 429 on the old route. The revised live route accepted the same archive and returned HTTP 200. Flash-Lite verified photos 3 and 4, with 19.9 px and 12.1 px median reprojection errors, respectively. CodeWalker reopened the modified YTD, 61 of 62 texture payloads were preserved, and both YFT hashes matched their originals.
+- Visual inspection of the live archive showed partial blue graphics, incomplete lettering and no usable crest. A different attempt produced no verified view and correctly returned an input-quality error. The automatic result does not meet the requested fidelity for these references.
+- Playwright imported the real RNR1 pair and four original photos. A simulated provider quota and a canceled request left the inputs selected. The local color-draft generator supported Preview, Cancel and Apply. Replaying the live archive verified Open 3D result, the partial-result warning and Reload source vehicle.
+- The separately delivered Handlová texture was placed manually from the references and checked from both sides, the front and the rear in Skytool. It updates only `car_sign_1`, preserves both original YFT files and the registration, and includes no glass markings.

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect as baseExpect } from '@playwright/test';
-import { unzipSync, strFromU8 } from 'fflate';
+import { strFromU8 } from 'fflate';
+import { applyAndDownloadLightChanges } from './verify-applied-light-export';
 
 const expect = baseExpect.configure({ timeout: 120000 });
 const inputs = process.argv.slice(2); assert.ok(inputs.length >= 3, 'Supply real original vehicle and META assets.');
@@ -102,7 +103,7 @@ try {
   assert.equal(singleDisabled.value.controls.edits.filter((edit: any) => edit.enabled === false).length, 1);
   assert.ok((await snapshot()).levels.some((level: number) => level > 0));
   await editor.getByRole('button', { name: 'Reset flash controls', exact: true }).click();
-  await editor.getByRole('button', { name: 'Export light changes', exact: true }).isDisabled().then(value => assert.equal(value, true));
+  await expect(editor.getByRole('button', { name: 'Apply light changes', exact: true })).toBeDisabled();
   await editor.getByLabel('Load lighting configuration', { exact: true }).setInputFiles(saved.file);
   await expect(editor.getByTestId('toggle-emergency-playback')).toHaveAttribute('aria-pressed', 'false');
   const restored = await save('restored.json'); assert.deepEqual(restored.value, saved.value);
@@ -111,9 +112,9 @@ try {
   await expect(editor.getByRole('alert')).toContainText('different original assets');
   const unchanged = await save('after-rejection.json'); assert.deepEqual(unchanged.value, saved.value);
   if (await shared.isVisible()) await shared.check();
-  const pendingExport = page.waitForEvent('download', { timeout: 300000 }); await editor.getByRole('button', { name: 'Export light changes', exact: true }).click();
-  const exported = await pendingExport, exportPath = path.join(destination, 'browser-settings.zip'); await exported.saveAs(exportPath);
-  const archive = unzipSync(await readFile(exportPath)), report = JSON.parse(strFromU8(archive['emergency-lights-report.json']));
+  const exportPath = path.join(destination, 'browser-settings.zip');
+  const { validatedPatch } = await applyAndDownloadLightChanges(page, editor, exportPath);
+  const report = JSON.parse(strFromU8(validatedPatch['emergency-lights-report.json']));
   assert.match(report.checks.metadataControls, /CodeWalker.Core/); assert.equal(report.checks.FiveM_runtime, 'not_run');
   assert.equal(await page.evaluate(() => (globalThis as any).__patternVerification.originals.every(({ mesh, geometry, uv }: any) => mesh.geometry === geometry && (!uv || Array.from(mesh.geometry.getAttribute('uv').array).every((value, index) => value === uv[index])))), true);
   await editor.getByTestId('toggle-emergency-playback').click(); await editor.getByRole('combobox', { name: 'Emergency playback mode' }).selectOption('steady');

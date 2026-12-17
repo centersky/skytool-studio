@@ -1,4 +1,4 @@
-﻿# Feature Specification: Photoshooting
+# Feature Specification: Photoshooting
 
 **Feature Branch**: none (portable checkout; feature directory authoritative)
 **Created**: 2026-10-25

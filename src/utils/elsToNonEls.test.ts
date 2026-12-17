@@ -9,10 +9,21 @@ import {
   patchCarvariationsMeta,
   patchVehiclesMetaFlags,
   defaultSequencerForSiren,
+  assignElsSirenSlots,
 } from './elsToNonEls.ts';
 import { inspectEmergencyMeta } from './emergencyMeta.ts';
 
 describe('ELS to Non-ELS pure utilities', () => {
+  it('previews the target slot of an unchecked extra without changing the conversion draft', () => {
+    const extras = ['extra_8', 'extra_11', 'extra_12'].map(bone => ({ bone }));
+    const occupied = [1, 3];
+    const selected = { extra_11: true, extra_12: true };
+    assert.deepEqual([...assignElsSirenSlots(extras, occupied, selected)], [['extra_11', 2], ['extra_12', 4]]);
+    assert.equal(assignElsSirenSlots(extras, occupied, selected, 'extra_8').get('extra_8'), 2);
+    assert.deepEqual(selected, { extra_11: true, extra_12: true });
+    assert.equal(assignElsSirenSlots(extras, Array.from({ length: 20 }, (_, i) => i + 1), selected, 'extra_8').size, 0);
+  });
+
   it('computes exact GTA V crBoneData.Tag hashes verified against native RSC7 skeletons', () => {
     const knownTags: Record<string, number> = {
       siren_glass1: 63112,

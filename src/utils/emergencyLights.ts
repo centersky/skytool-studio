@@ -36,6 +36,7 @@ export interface EmergencyInspection {
   missingFiles: string[];
   assetFingerprint: string;
   elsExtras?: ElsExtraCandidate[];
+  elsOccupiedSirenSlots?: number[];
   sirenSettingId?: number;
   sequencerBpm?: number;
   shadeMatchingVersion?: number;

@@ -5,6 +5,26 @@ import { emergencyFlashLevel, emergencyPlaybackLights, type EmergencyPlaybackMod
 import { emergencyEmitterRegions, sampleEmergencyEmitterColor } from './emergencyEmitterRegions';
 import { effectiveEmergencyPlayback, EMPTY_EMERGENCY_CONTROLS, type EmergencyControls } from '../utils/emergencyConfiguration';
 
+// Compare linear RGB in the lamp sample and in the emissive texture shader.
+const NEUTRAL_EMISSION_RATIO = 0.58;
+
+function tintNeutralEmission(material: THREE.MeshStandardMaterial, tint: THREE.Color) {
+  const emissiveMapChunk = THREE.ShaderChunk.emissivemap_fragment.replace(
+    'totalEmissiveRadiance *= emissiveColor.rgb;',
+    `float high = max(emissiveColor.r, max(emissiveColor.g, emissiveColor.b));
+    float low = min(emissiveColor.r, min(emissiveColor.g, emissiveColor.b));
+    if (low >= high * ${NEUTRAL_EMISSION_RATIO}) emissiveColor.rgb *= skytoolNeutralSirenTint;
+    totalEmissiveRadiance *= emissiveColor.rgb;`
+  );
+  material.onBeforeCompile = shader => {
+    shader.uniforms.skytoolNeutralSirenTint = { value: tint };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 skytoolNeutralSirenTint;')
+      .replace('#include <emissivemap_fragment>', emissiveMapChunk);
+  };
+  material.customProgramCacheKey = () => 'skytool-neutral-siren-emission';
+}
+
 function coronaTexture(): THREE.DataTexture {
   const size = 32, pixels = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -23,7 +43,7 @@ export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: E
   const originalMaterials = new Map<THREE.Material, THREE.Material>();
   const materials: THREE.Material[] = [], objects: THREE.Object3D[] = [];
   const channels: Array<{ mesh: THREE.Mesh; lights: EmergencyLight[]; materials: THREE.MeshStandardMaterial[];
-    mappedSurface: boolean; glows: Array<{ sprite: THREE.Sprite; lamp?: THREE.PointLight; sampled?: THREE.Color }>;
+    neutralTint?: THREE.Color; glows: Array<{ sprite: THREE.Sprite; lamp?: THREE.PointLight; sampled?: THREE.Color }>;
     scaleExpand?: { factor: number; center: THREE.Vector3; origPosition: THREE.Vector3; origScale: THREE.Vector3 };
     previous: string }> = [];
   let lightCount = 0;
@@ -74,8 +94,13 @@ export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: E
 
     // Unknown configuration uses its actual authored texture colors; never invent a red/blue assignment.
     const knownColor = bound.some(light => light.kind !== 'unsupported');
-    const mappedSurface = emissive.some(material => !!(material.emissiveMap || material.map)?.image);
-    for (const material of emissive) { material.emissiveMap = mappedSurface || !knownColor ? material.emissiveMap || material.map : null; material.needsUpdate = true; }
+    const neutralTint = configured.length ? new THREE.Color() : undefined;
+    for (const material of emissive) {
+      const map = material.emissiveMap || material.map;
+      material.emissiveMap = map?.image || !knownColor ? map : null;
+      if (neutralTint && material.emissiveMap?.image) tintNeutralEmission(material, neutralTint);
+      material.needsUpdate = true;
+    }
     const glows: Array<{ sprite: THREE.Sprite; lamp?: THREE.PointLight; sampled?: THREE.Color }> = [];
     const glowHost = scaleExpand && mesh.parent ? mesh.parent : mesh;
     if (scaleExpand) mesh.updateMatrix();
@@ -100,7 +125,7 @@ export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: E
       }
       glows.push({ sprite: glow, lamp, sampled: sampled || undefined });
     }
-    channels.push({ mesh, lights: bound, materials: emissive, mappedSurface, glows, scaleExpand, previous: '' });
+    channels.push({ mesh, lights: bound, materials: emissive, neutralTint, glows, scaleExpand, previous: '' });
   }
   let disposed = false;
   const update = (elapsed: number): boolean => {
@@ -129,12 +154,17 @@ export function createEmergencyPlayback(nodes: BuiltVehicleSceneNodes, lights: E
           channel.mesh.position.copy(origPosition);
         }
       }
+      const configColor = (channel.neutralTint || new THREE.Color()).set(color);
       for (const material of channel.materials) {
-        material.emissive.set(channel.mappedSurface ? '#FFFFFF' : color);
+        material.emissive.set(material.emissiveMap?.image || !colored ? '#FFFFFF' : color);
         material.emissiveIntensity = intensity * 3 * gain;
       }
       for (const { sprite, lamp, sampled } of channel.glows) {
-        const tint = sampled || new THREE.Color(color);
+        const tint = sampled ? sampled.clone() : configColor;
+        if (sampled && channel.neutralTint &&
+          Math.min(sampled.r, sampled.g, sampled.b) >= Math.max(sampled.r, sampled.g, sampled.b) * NEUTRAL_EMISSION_RATIO) {
+          tint.multiply(configColor);
+        }
         sprite.visible = intensity > 0; sprite.material.color.copy(tint); sprite.material.opacity = Math.min(1, intensity * gain);
         // Keep a stable point-light inventory to avoid shader recompilation on every flash.
         if (lamp) { lamp.color.copy(tint); lamp.intensity = intensity * 2 * gain; }

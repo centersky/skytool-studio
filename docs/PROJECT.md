@@ -19,26 +19,76 @@ na existujúce OIDC prihlásenie. Staré návraty `/?studioCheckout=...` stále 
 a peňaženku; prihlasovací callback zostáva na `/`. Landing načítava editor až po vstupe.
 Používa skutočné screenshoty RAV4 z aplikácie a porovnanie pôvodnej grafiky vypnutej/zapnutej
 na lakovaných materiáloch pri rovnakej kamere. Nejde o generovanie nového polepu.
-Livery Studio je výslovne označené ako pozastavené. Ceny balíkov sa načítajú z existujúceho
+Ceny balíkov sa načítajú z existujúceho
 chráneného API po prihlásení; pri vypnutom účtovaní sa nezobrazujú fiktívne ponuky.
 Reálne OIDC/Stripe služby stále vyžadujú vlastnú konfiguráciu. Stránka nie je publikovaná
 na verejnej doméne. Overenie: `specs/012-skytool-landing/validation.md`, `verify:landing`.
 
 
-**Livery dočasne vypnuté (30. 10. 2026):** na žiadosť používateľa je generovanie a
-automatické aplikovanie návrhov v editore skryté a zablokované. Súčasný generátor sa
-nepovažuje za spoľahlivé rozpoznávanie konkrétnych dielov a správneho umiestnenia polepu.
-Takéto rozpoznávanie nebolo touto úpravou implementované. Pôvodné importované polepy,
-materiály, UV, história a exporty sa nemažú. Záznam: `.specify/maintenance/pause-livery.md`.
+**Livery Studio V1 (11. 12. 2026):** v karte **Livery** importuj vozidlo a vyber jeho
+textúru polepu. Identifikácia nasníma predný, bočný a zadný pohľad. S nakonfigurovaným
+Gemini 4 Hydrogen server skúsi obrazové rozpoznanie. Bez služby ponúkne odhad podľa názvu súboru.
+Značku, model a typ karosérie môžeš vždy upraviť. Generate vytvorí tri návrhy a použije
+len dostupné panely z overených UV. Preview zobrazí návrh v 3D, Apply uloží výsledné
+pixely do textúry projektu a Cancel zruší náhľad. Dočasný náhľad sa pri zmene scény,
+cieľovej textúry alebo odchode z karty zahodí. Starší generátor zostáva vypnutý.
 
-**Pracovné priestory:** horné karty **Model, UV Editor, Materials, Lights, Photoshoot**
+V1 pracuje s pôvodným UV kanálom zvoleného materiálu. Overuje použitie jednotlivých
+texelov, aby malé prekrytie nevyradilo celý bok. Pôvodnú farbu ponechá v spoločných
+oblastiach, kde si mapovanie panelov odporuje. Text presúva v rámci panelu, kým sa
+zmestí celý na súvislú vonkajšiu plochu. Ak ju nenájde, zobrazí dôvod vynechania.
+Malé detaily na koncoch karosérie s neúmerne veľkou plochou v atlase chráni vrátane
+oboch pôvodných evidenčných tabuliek Riotu. Tento ochranný filter využíva geometriu.
+Rozmery textúry majú limit 8 192 px na stranu a 32 Mi pixelov.
+[Overenie na Riote](../.specify/bugs/livery-native-flanks/test.md).
+
+V **Design Prompt** možno pridať až šesť referenčných fotiek. **Align & Reconstruct**
+z pôvodného YFT vytvorí pohľady s identifikovateľnými bodmi. Gemini nájde ich polohu
+vo fotkách a označí grafiku. Skytool vyráta kameru, odmietne slabé zhody a premietne
+farby viditeľnej grafiky na pôvodné UV. Sklá s nezávislými natívnymi vrcholmi dokáže
+presunúť do voľných oblastí existujúcej sklenej textúry. Pri chýbajúcej externej textúre
+skla vytvorí neutrálne tónovaný podklad. Výsledný YFT a YTD nezávisle otvorí CodeWalker.Core.
+**Open 3D result** otvorí overený výsledok v editore, **Reload source vehicle** otvorí
+pôvodné vstupné súbory a **Download YFT + YTD** uloží výsledok s reportom.
+
+Skytool skúša Gemini 4 Neon (high), Gemini 4 Hydrogen (xhigh) a Gemini 3.5 Flash-Lite (high)
+a berie prvý výsledok, ktorý prejde kontrolou zarovnania. Pri rekonštrukcii je potrebný
+funkčný serverový kľúč a natívny exportér. Ak chýba použiteľný paint atlas, miesto pre
+samostatné UV, alebo je textúra skla vložená v YFT, problematická plocha sa vynechá.
+Fotky musia ukázať dostatok pevných bodov rovnakého modelu. Skytool zachytí len viditeľnú
+grafiku vo fotkách. V **Photo concept options** vytvorí **Generate Photo Concept** samostatný
+návrh s pruhmi a nápismi.
+Voliteľný transparentný PNG erbu dodá originálne pixely pre jeho umiestnenie a zostáva
+v prehliadači. Model navrhuje rozloženie a Skytool ho premietne na overené UV vybraného
+cieľa. Presnosť závisí od fotiek a pokrytia panelov. Samostatné textúry skiel a zložité
+vzory mimo súčasných možností projekcie si vyžadujú ďalšie spracovanie. Pri chybe zarovnania
+zostanú fotky vybrané. Pri výpadku Gemini možno cez **Photo concept options** vytvoriť
+lokálny farebný návrh z fotiek a následne použiť Preview, Apply alebo Cancel. Tento návrh
+prenáša vzorkované farby. Text pridá podľa zadania. Textové zadanie naďalej podporuje tri offline návrhy.
+Živé overenie s pôvodným nastavením Hydrogen prešlo na `hyundai1.yft` a `hyundai1.ytd` so šiestimi fotkami
+Mestskej polície Partizánske, s erbom aj bez neho. Preview a Cancel zachovali textúru
+projektu, Apply prevzal presné pixely z Preview. Pôvodné súbory a geometria si zachovali
+kontrolné súčty. Išlo o overenie v 3D editore. Pri teste nového nastavenia vrátili Neon
+aj Hydrogen chybu kvóty pre používaný kľúč. Výber modelu a úroveň uvažovania v odpovedi
+overujú regresné testy.
+
+Na originálnom modeli Kia Sportage `RNR1` so štyrmi fotkami Handlovej vrátil Flash-Lite
+natívny archív s dvoma zarovnanými zábermi. V 3D preniesol časť modrého pruhu, pričom
+nápisy a erb neboli použiteľné. Registrácia kamery sama nezaručuje úplnosť grafiky.
+
+**Pracovné priestory:** horné karty **Model, Livery, UV Editor, Materials, Lights, Extras, Photoshoot**
 prepínajú nástroje existujúceho editora. Scene Outliner a kontextové Properties tvoria jeden
-pravý nastaviteľný dok; Lights a Photoshoot používajú tento istý dok. Import je vo **File**,
+pravý nastaviteľný dok. Lights, Extras a Photoshoot používajú ten istý dok. Import je vo **File**,
 Studio Credits v účte vpravo hore a **Export vehicle** s ponukou ďalších formátov vpravo dole.
 UV Editor ponúka spoločný 3D/UV pohľad. Rovnaký viewport
 a skryté pripojené panely zachovávajú UV návrhy, nastavenia, výber a históriu. Režimy a
 Properties sa obnovujú pre každý priestor v rámci relácie. Pôvodné kľúče rozloženia ostávajú
 kompatibilné. [Rozloženie](PANEL-LAYOUT.md), [overenie](../specs/011-vehicle-workspaces/validation.md).
+
+**Extras:** karta načíta očíslované diely vozidla podľa kostí `extra_N` vrátane `extra_ten` pre číslo 10.
+Prepínač zobrazí alebo skryje všetky siete extra a stav sa synchronizuje so Scene Outlinerom.
+GLB a OBJ exportujú viditeľnú geometriu. Natívny export YFT v režime Mode A vyžaduje viditeľnosť
+všetkých pôvodných dielov. Extras môžeš zobraziť naraz tlačidlom **Show all**.
 
 **Studio Credits:** voliteľné PostgreSQL peňaženky, OIDC relácie, Stripe Checkout/webhooky,
 serverové cenové ponuky a atómové rezervácie. Účtovanie až po úspešnej serverovej operácii;
@@ -55,6 +105,10 @@ zadný LED pás a miernejší kontrast/drsnosť podlahy upravujú iba fotografic
 Plná miestnosť zostáva v odrazovej sonde; dáta vozidla a kamera editora sa zachovajú.
 Real-time PBR stále nie je fyzikálny Cycles render a nevytvára chýbajúce detaily assetov.
 Overenie: `.specify/bugs/photoshooting-camera-visibility/` a `verify:photo-angles`.
+
+**EČV / ŠPZ** osadí prednú a zadnú slovenskú tabuľku na importované PC RSC7 vozidlo. Nástroj nájde držiak, zobrazí 3D náhľad a umožní vybrať povrch alebo doladiť osadenie ručne. **Apply plates to vehicle** načíta výsledný YFT a YTD do editora. Rovnaký postup používajú svetlá, blikanie aj Non-ELS konverzia. Šípka pri **Export vehicle** vracia poslednú aplikovanú zmenu v aktuálnej relácii. [Postup a overenie](../specs/017-apply-vehicle-changes/validation.md)
+
+**Značka SKYTOOL** je súčasťou exportovaných modelov. Pri natívnych YFT je v metadátach hlavného drawable, mimo geometrie a textúr. Po opätovnom importe sa zobrazí v stavovom riadku. [Overenie](../specs/018-skytool-export-mark/validation.md)
 
 **Emergency Lights — Flash controls:** pôvodné sirény a ich `lightGroup` možno vyberať
 jednotlivo/v skupinách, zapínať/vypínať, meniť Single/Double/Triple/Steady alebo vlastnú
@@ -104,7 +158,7 @@ Efekty sú dočasné, obnovujú render stav a nepočítajú sa v nehybnej scéne
 real-time PBR renderer, nie plná simulácia nepriamych lúčov; detail závisí od pôvodných assetov.
 [Overenie aktuálnej verzie](../specs/006-luxury-photo-rendering/validation.md).
 
-Skytool je webový editor vozidiel a polepov pre GTA V / FiveM. Rozhranie vychádza z Blenderu: päť dostupných pracovných priestorov, 3D viewport, kompaktné ľavé nástroje a spoločný pravý Scene Outliner/Properties. Livery je zatiaľ pozastavené. Po spustení je v scéne kocka.
+Skytool je webový editor vozidiel a polepov pre GTA V / FiveM. Rozhranie vychádza z Blenderu: šesť dostupných pracovných priestorov, 3D viewport, kompaktné ľavé nástroje a spoločný pravý Scene Outliner/Properties. Po spustení je v scéne kocka.
 
 Značka, odložené načítanie GLTF nástrojov a odstránenie neimplementovaných volieb
 Clouds/Voronoi sú zaznamenané v [SKYTOOL-MAINTENANCE.md](SKYTOOL-MAINTENANCE.md).
@@ -153,7 +207,7 @@ materiály a prepínanie na skutočnom modeli; `verify:models` aj UV/indexy kaž
 | `components/UvMapStudio.tsx` | Jednoduchý export šablóny pôvodných UV pre zvolenú livery textúru, náhľad existujúceho polepu a zbalené voliteľné vodidlá. |
 | `components/SurfaceMaterialControls.tsx`, `utils/surfaceTextures.ts` | Detail existujúceho dielu a explicitná jednotná farba spoločnej diffuse textúry; všetci používatelia ostávajú viditeľní a natívne väzby nezmenené. |
 | `components/VisualUvEditor.tsx`, `utils/visualUv.ts`, `utils/advancedUv*.ts`, `server/nativeUv.ts` | Vizuálny Edit Template: výber 3D/2D, presun/rotácia/mierka skutočných UV, živý GPU náhľad, natívny zápis a nezávislé otvorenie YFT. Pozri `ADVANCED-UV.md`. |
-| `components/AiLiveryCreativeStudio.tsx` | Varianty, knižnica, referencie, vrstvy, textové úpravy a FiveM validátor. |
+| `components/LiveryStudioV1Panel.tsx`, `utils/liveryStudioV1.ts` | Identifikácia vozidla, tri návrhy a projekcia na pôvodné UV. |
 | `components/MaterialShaderEditor.tsx` | Samostatný editor RAGE materiálov. |
 | `components/PartsAndRigPanel.tsx` | Samostatný panel dielov a rig animácií. |
 | `components/ImportExportPanel.tsx` | Samostatný import/export panel. Hlavný layout používa prevažne `BlenderToolPanels`. |
@@ -162,7 +216,7 @@ materiály a prepínanie na skutočnom modeli; `verify:models` aj UV/indexy kaž
 | `three/sceneExport.ts` | OBJ/MTL export viditeľných meshov, transformácií, indexov a UV. |
 | `components/ReadyToPaintExportDialog.tsx`, `utils/readyToPaintClient.ts` | Exportný dialóg režimu A, snímka aktuálnych polepov a stiahnutie ZIP-u. |
 | `utils/readyToPaint.ts` | Fingerprint pôvodnej geometrie a kontrola zmien vyžadujúcich natívny zapisovač YFT. |
-| `server/readyToPaintExport.ts`, `tools/AssetExportCli/` | Natívny export YTD cez oddelený proces CodeWalker.Core, nezávislé UV overenie, zachovanie pôvodných YFT a validačný report. |
+| `server/readyToPaintExport.ts`, `tools/AssetExportCli/` | Natívny export YTD cez oddelený proces CodeWalker.Core, nezávislé UV overenie, značka SKYTOOL v metadátach YFT a validačný report. |
 | `utils/rageFormats.ts` | Typy scény, metadata YFT/YTD, UV projekcie a serializácia XML/OBJ/MTL. |
 | `utils/rsc7BinaryParser.ts` | RSC7 dekompresia, meshe, shadery, kosti, textúry a DXT dekódovanie. |
 | `utils/yftMeshParser.ts` | Import OBJ/CodeWalker/RSC7, normalizácia a procedurálne ukážkové vozidlá. |
@@ -229,7 +283,7 @@ runtime vyžaduje hernú kontrolu.
 2. `Viewport3D` cez `vehicleBuilder` vytvorí skupiny a meshe; `geometryRevision` vyvoláva rebuild.
 3. `proceduralTextures` vykreslí vrstvy podľa UV analýzy. Canvas slúži ako živá textúra v 3D.
 4. Viewport vracia zvolenú geometriu do `App`; jednoduchý UV panel číta pôvodné ostrovy priamo z analýzy importu.
-5. AI návrhy tvoria editovateľné vrstvy. Bez kľúča funguje lokálna knižnica a generátor; s kľúčom server skúša Gemini.
+5. Livery Studio V1 vytvára štruktúrované návrhy a rasterizuje ich do vybratej textúry. Pri nedostupnej službe Gemini funguje lokálny generátor.
 6. OBJ číta skutočné meshe viewportu. PNG/DDS vykreslia čistý polep s rovnakou UV analýzou bez diagnostických mriežok.
 
 ## API
@@ -237,6 +291,8 @@ runtime vyžaduje hernú kontrolu.
 | Metóda / cesta | Výsledok |
 | --- | --- |
 | `GET /api/health` | Stav servera a nakonfigurovaný režim `gemini` / `uv_knowledge_engine`; neoveruje platnosť kľúča. |
+| `POST /api/livery-studio/identify` | Identifikácia z troch pohľadov alebo odhad podľa názvu súboru. |
+| `POST /api/livery-studio/concepts` | Tri návrhy s prvkami ohraničenými na overené panely. |
 | `POST /api/ai/library-search` | Záznamy podľa `query` a voliteľnej `category`. |
 | `POST /api/ai/livery` | Tri návrhy, prvý `spec`, referencie a údaj `source`. |
 | `POST /api/ai/reference-analyze` | Faithful/creative návrhy z indícií a voliteľne obrázkov. |
@@ -274,3 +330,4 @@ Konflikt esbuild/Vite, Windows príkazy, `.env.local`, testovacie skripty, OBJ/M
 - **Vizuálna QA:** `verify:import` používa izolovaný headless Edge na Windows (softvérový WebGL). Overuje samostatný YFT, následný YTD, spoločné nahratie, zrušenie, reakciu UI a PNG export. Screenshoty sú pod `.local/browser-verification/`. Bežný profil Opery a výkon na GPU používateľa sa týmto testom nemenia ani nepotvrdzujú.
 
 - **Úplnosť UV šablón:** rozhoduje materiálová väzba aj na kosti `chassis`. Podobné bounds ani spoločný vertex buffer nevyradia iný submesh. `verify:uv` vytvára podrobný audit zdrojových trojuholníkov. Neznáme LOD členstvo zostáva zachované; úplný fragmentový graf zatiaľ nie je implementovaný. Otvorené zdrojové plochy a zrútené UV sa neopravujú vymyslenou geometriou. Podrobnosti a počty skutočného modelu sú v `docs/UV-TEMPLATES.md`.
+- **UV šablóny civilných vozidiel:** UV Editor vie zobraziť a exportovať pôvodné UV obrysy karosérie aj bez textúry polepu. Pri zrútenom mapovaní **Generate Body Template** vytvorí projekciu pre samostatný OBJ a PNG. V rámci jednej projekcie sa môžu prekrývať plochy. Pôvodný YFT bez materiálu polepu vyžaduje samostatný modelársky krok. Pri referencii bez slovníka YTD sa pre PNG predvolí 2048 × 2048.

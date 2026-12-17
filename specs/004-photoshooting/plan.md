@@ -1,4 +1,4 @@
-﻿# Implementation Plan: Photoshooting
+# Implementation Plan: Photoshooting
 **Feature**: 004-photoshooting | **Date**: 2026-10-25 | **Spec**: [spec.md](spec.md)
 
 ## Summary

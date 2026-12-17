@@ -7,6 +7,7 @@ import { inspectAdvancedUv, applyNativeUvEdits } from '../server/nativeUv.ts';
 import { exportReadyToPaint } from '../server/readyToPaintExport.ts';
 import { parseUploadedVehicleBuffer } from '../src/utils/yftMeshParser.ts';
 import { parseRsc7BinaryArchive } from '../src/utils/rsc7BinaryParser.ts';
+import { assertNativeExportMark } from './assert-native-export-mark.ts';
 import { fingerprintVehicleGeometry, type ReadyToPaintRequest } from '../src/utils/readyToPaint.ts';
 import type { NativeUvEdit } from '../src/utils/advancedUv.ts';
 
@@ -48,7 +49,7 @@ const request: ReadyToPaintRequest = { version: 1, mode: 'advanced_uv', nativeUv
 files['manifest.json'] = strToU8(JSON.stringify(request));
 const result = await exportReadyToPaint(zipSync(files, { level: 1 }));
 const output = unzipSync(result.bytes), report = JSON.parse(strFromU8(output['validation-report.json']));
-for (const asset of edited.assets) assert.deepEqual(output[asset.name], asset.bytes, 'Preview and exported YFT differ');
+for (const asset of edited.assets) await assertNativeExportMark(asset.bytes, output[asset.name]);
 assert.equal(report.mode, 'B_bounded_native_uv_edit'); assert.equal(report.nativeUv.independentReopen, 'passed');
 assert.equal(report.dictionaries[0].sourceTextures, report.dictionaries[0].exportedTextures);
 assert.equal(report.dictionaries[0].preservedTextures, report.dictionaries[0].sourceTextures - 1);

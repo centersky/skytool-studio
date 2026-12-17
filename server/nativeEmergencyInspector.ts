@@ -982,7 +982,7 @@ export async function inspectModelBuiltin(asset: EmergencyAsset): Promise<ModelR
       continue;
     }
 
-    const rawBoneIdx = mPos + 0x2c <= systemSize ? view.getUint16(mPos + 0x2a, true) : 0;
+    const rawBoneIdx = mPos + 0x2c <= systemSize ? view.getUint8(mPos + 0x2b) : 0;
     const modelBoneIndex = primaryBones.length > 0 && rawBoneIdx < primaryBones.length ? rawBoneIdx : 0;
     const slots: DiscoveredModel['slots'] = [];
     let valid = true;

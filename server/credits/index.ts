@@ -14,9 +14,9 @@ import { CreditPayments } from './payments.ts';
 export function classifyStudioOperation(req: Request): StudioFeature | null {
   if (req.method !== 'POST') return null;
   const pathname = new URL(req.originalUrl || req.path, 'http://studio.invalid').pathname;
-  const fixed: Record<string, StudioFeature> = { '/api/ai/livery': 'ai.livery', '/api/ai/reference-analyze': 'ai.reference', '/api/ai/edit-command': 'ai.edit', '/api/vehicle-export': 'vehicle.export', '/api/photo-render/jobs': 'photo.render', '/api/emergency-lights/convert-els': 'emergency.export' };
+  const fixed: Record<string, StudioFeature> = { '/api/ai/livery': 'ai.livery', '/api/livery-studio/concepts': 'ai.livery', '/api/livery-studio/photo-wrap': 'ai.livery', '/api/ai/reference-analyze': 'ai.reference', '/api/ai/edit-command': 'ai.edit', '/api/vehicle-export': 'vehicle.export', '/api/photo-render/jobs': 'photo.render', '/api/emergency-lights/convert-els': 'emergency.export' };
   if (fixed[pathname]) return fixed[pathname];
-  if (['/api/advanced-uv', '/api/emergency-lights'].includes(pathname)) {
+  if (['/api/advanced-uv', '/api/emergency-lights', '/api/license-plates'].includes(pathname)) {
     ensureCredit(Buffer.isBuffer(req.body), 422, 'Expected a ZIP operation.');
     let count = 0;
     const files = unzipSync(req.body, { filter: file => {
@@ -28,7 +28,11 @@ export function classifyStudioOperation(req: Request): StudioFeature | null {
     let action: unknown;
     try { action = JSON.parse(strFromU8(files['manifest.json'])).action; } catch { throw new CreditError(422, 'Invalid operation manifest.'); }
     if (pathname === '/api/advanced-uv') { ensureCredit(typeof action === 'string' && ['inspect', 'apply'].includes(action), 422, 'Invalid UV action.'); return action === 'inspect' ? 'uv.inspect' : 'uv.apply'; }
-    ensureCredit(typeof action === 'string' && ['inspect', 'export'].includes(action), 422, 'Invalid Emergency Lights action.'); return action === 'inspect' ? 'emergency.inspect' : 'emergency.export';
+    if (pathname === '/api/license-plates') {
+      ensureCredit(action === 'inspect' || action === 'export', 422, 'Invalid license plate action.');
+      return action === 'export' ? 'vehicle.export' : null;
+    }
+    ensureCredit(typeof action === 'string' && ['inspect', 'export', 'convert-els'].includes(action), 422, 'Invalid Emergency Lights action.'); return action === 'inspect' ? 'emergency.inspect' : 'emergency.export';
   }
   return null;
 }
@@ -67,8 +71,9 @@ export async function configureStudioCredits(app: Express) {
   app.get('/api/credits/status', (req, res) => res.json({ enabled: true, user: req.studioUser || null }));
   app.use('/api', (req, _res, next) => {
     const path = new URL(req.originalUrl, config.origin).pathname;
-    if (['/api/ai/livery', '/api/ai/reference-analyze', '/api/ai/edit-command', '/api/vehicle-export', '/api/advanced-uv', '/api/emergency-lights', '/api/emergency-lights/convert-els'].includes(path) && req.method === 'POST'
-      || path.startsWith('/api/photo-render/jobs')) {
+    if (['/api/ai/livery', '/api/livery-studio/identify', '/api/livery-studio/concepts', '/api/livery-studio/photo-wrap', '/api/ai/reference-analyze', '/api/ai/edit-command', '/api/vehicle-export', '/api/advanced-uv', '/api/emergency-lights', '/api/emergency-lights/convert-els'].includes(path) && req.method === 'POST'
+      || path.startsWith('/api/photo-render/jobs')
+      || path.startsWith('/api/upload-chunks')) {
       try { requireStudioUser(req); } catch (error) { next(error); return; }
     }
     next();

@@ -22,6 +22,10 @@ import { offlinePhotoRouter } from './server/offlinePhoto.ts';
 import { configureStudioCredits, creditErrorHandler } from './server/credits/index.ts';
 import { resolveServerListenOptions, shouldServeStaticDist } from './server/serverConfig.ts';
 import { uploadChunksRouter, zipBodyMiddleware } from './server/uploadChunks.ts';
+import { identifyVehicleFromCaptures, generateLiveryStudioConcepts, InvalidLiveryStudioRequest, LiveryReferenceUnavailable, LiveryReferenceRateLimited } from './server/liveryStudioV1.ts';
+import { reconstructPhotoLivery } from './server/photoLivery.ts';
+import { licensePlateRequest } from './server/licensePlates.ts';
+import { markNativeModelArchive } from './server/modelExportMark.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,6 +57,54 @@ async function startServer() {
   app.use('/api/photo-render', offlinePhotoRouter(billing));
 
   let vehicleExportBusy = false;
+  app.post('/api/vehicle-export/model-mark', zipBodyMiddleware, async (req, res) => {
+    if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
+    if (!Buffer.isBuffer(req.body)) { res.status(400).json({ error: 'Expected the exported native models in a ZIP.' }); return; }
+    vehicleExportBusy = true;
+    try {
+      res.type('application/zip').send(Buffer.from(await markNativeModelArchive(req.body)));
+    } catch (error) {
+      res.status(422).json({ error: error instanceof Error ? error.message : 'The SKYTOOL model mark could not be written.' });
+    } finally { vehicleExportBusy = false; }
+  });
+  app.post('/api/license-plates', zipBodyMiddleware, billOperation, async (req, res) => {
+    if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
+    if (!Buffer.isBuffer(req.body)) { res.status(400).json({ error: 'Expected the original vehicle files in a ZIP.' }); return; }
+    vehicleExportBusy = true;
+    try {
+      const result = await licensePlateRequest(req.body);
+      if ('inspection' in result) res.json(result.inspection);
+      else {
+        res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+        res.type('application/zip').send(Buffer.from(result.bytes));
+      }
+    } catch (error) {
+      res.status(422).json({ error: error instanceof Error ? error.message : 'Slovak plate export failed.' });
+    } finally { vehicleExportBusy = false; }
+  });
+  app.post('/api/livery-studio/photo-wrap', zipBodyMiddleware, billOperation, async (req, res) => {
+    if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
+    if (!Buffer.isBuffer(req.body)) { res.status(400).json({ error: 'Expected a ZIP containing the vehicle and its reference photos.' }); return; }
+    vehicleExportBusy = true;
+    const operation = new AbortController();
+    const disconnected = () => { if (!res.writableEnded) operation.abort(); };
+    res.once('close', disconnected);
+    try {
+      const result = await reconstructPhotoLivery(getGeminiClient(), req.body, operation.signal);
+      if (!operation.signal.aborted) {
+        res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+        res.type('application/zip').send(Buffer.from(result.bytes));
+      }
+    } catch (error) {
+      if (!operation.signal.aborted) {
+        const code = error instanceof LiveryReferenceRateLimited ? 429 : error instanceof LiveryReferenceUnavailable ? 503 : 422;
+        // Provider errors can contain private request data. Only local reconstruction errors are exposed.
+        const message = error instanceof Error && !('rawResponse' in error) && !('statusCode' in error)
+          ? error.message : 'The photo-analysis service could not complete the request.';
+        res.status(code).json({ error: message });
+      }
+    } finally { res.off('close', disconnected); vehicleExportBusy = false; }
+  });
   app.get('/api/emergency-lights/capabilities', async (_req, res) => res.json(await emergencyLightsCapabilities()));
   app.post('/api/emergency-lights', zipBodyMiddleware, billOperation, async (req, res) => {
     if (vehicleExportBusy) { res.status(409).json({ error: 'Another native vehicle operation is running. Try again shortly.' }); return; }
@@ -118,6 +170,52 @@ async function startServer() {
     const category = req.body?.category || 'all';
     const results = searchLiveryKnowledgeLibrary(query, category);
     res.json({ results });
+  });
+
+  // Livery Studio V1: Gemini Vision Vehicle Identification (front, side, rear viewport captures)
+  app.post('/api/livery-studio/identify', async (req, res) => {
+    try {
+      const result = await identifyVehicleFromCaptures(getGeminiClient(), {
+        frontImage: req.body?.frontImage,
+        sideImage: req.body?.sideImage,
+        rearImage: req.body?.rearImage,
+        vehicleFilename: req.body?.vehicleFilename,
+        partNames: req.body?.partNames,
+      });
+      res.json(result);
+    } catch (error) {
+      if (error instanceof InvalidLiveryStudioRequest) res.status(400).json({ error: error.message });
+      else res.status(502).json({ error: 'Vehicle identification failed.' });
+    }
+  });
+
+  // Livery Studio V1: prompt concepts or a reference reconstruction (baked in the browser)
+  app.post('/api/livery-studio/concepts', billOperation, async (req, res) => {
+    const operation = new AbortController();
+    const disconnected = () => { if (!res.writableEnded) operation.abort(); };
+    res.once('close', disconnected);
+    try {
+      const result = await generateLiveryStudioConcepts(getGeminiClient(), {
+        prompt: req.body?.prompt,
+        vehicle: req.body?.vehicle,
+        availablePanels: req.body?.availablePanels,
+        textEligiblePanels: req.body?.textEligiblePanels,
+        rejectedPanels: req.body?.rejectedPanels,
+        vehicleFilename: req.body?.vehicleFilename,
+        referenceImages: req.body?.referenceImages,
+        hasEmblem: req.body?.hasEmblem,
+      }, operation.signal);
+      if (operation.signal.aborted) return;
+      res.json(result);
+    } catch (error) {
+      if (operation.signal.aborted) return;
+      if (error instanceof InvalidLiveryStudioRequest) res.status(400).json({ error: error.message });
+      else if (error instanceof LiveryReferenceRateLimited) res.status(429).json({ error: error.message });
+      else if (error instanceof LiveryReferenceUnavailable) res.status(503).json({ error: error.message });
+      else res.status(502).json({ error: 'Livery generation failed. Retry or use different reference photos.' });
+    } finally {
+      res.off('close', disconnected);
+    }
   });
 
   // 2. Multi-Variation UV-Aware AI Livery Generator
@@ -453,7 +551,8 @@ Ensure each variation includes 4 to 5 layers with valid types ('stripe', 'batten
   };
   app.use(handleApiError);
 
-  app.use('/api', (_req, res) => {
+  app.use('/api', (req, res) => {
+    console.warn(`[api 404] ${req.method} ${req.originalUrl}`);
     res.status(404).json({ error: 'API endpoint not found' });
   });
 

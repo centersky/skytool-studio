@@ -1,4 +1,4 @@
-﻿# Implementation Plan: Emergency pattern controls
+# Implementation Plan: Emergency pattern controls
 
 **Date**: 2026-10-29 | **Spec**: [spec.md](spec.md)
 

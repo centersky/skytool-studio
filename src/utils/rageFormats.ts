@@ -1,3 +1,5 @@
+import { SKYTOOL_DRAWABLE_SUFFIX, SKYTOOL_EXPORT_MARK } from './skytoolExportMark.ts';
+
 export type RageShaderId =
   | 'vehicle_paint3.sps'
   | 'vehicle_carbon.sps'
@@ -65,6 +67,7 @@ export interface VehicleRigState {
 }
 
 export interface YftMetadataSummary {
+  exportMark?: typeof SKYTOOL_EXPORT_MARK;
   filename: string;
   formatType: 'RSC7_BINARY_YFT' | 'CODEWALKER_YFT_XML' | 'WAVEFRONT_OBJ' | 'GLTF_BINARY' | 'CUSTOM_STREAM';
   magicHeader: string;
@@ -660,6 +663,7 @@ export function generateCodeWalkerYftXml(
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exported by ${SKYTOOL_EXPORT_MARK} -->
 <FragType>
   <Name>${cleanName}</Name>
   <Unknown30 value="162" />
@@ -668,7 +672,7 @@ export function generateCodeWalkerYftXml(
   <SuspensionRideHeightOffset value="${rigState.rideHeight.toFixed(4)}" />
   <WheelCamberDegrees value="${rigState.wheelCamberDeg.toFixed(2)}" />
   <Drawable>
-    <Name>${cleanName}_hi</Name>
+    <Name>${cleanName}_hi ${SKYTOOL_DRAWABLE_SUFFIX}</Name>
     <ShaderGroup>
       <TextureDictionary>${cleanName}.ytd</TextureDictionary>
       <Shaders>
@@ -705,12 +709,12 @@ export function generateWavefrontObj(
 ): { obj: string; mtl: string } {
   const cleanName = vehicleName.replace(/[^a-zA-Z0-9_-]/g, '_');
   const objLines: string[] = [
-    `# Los Santos Customs 3D Studio - Exported Vehicle Mesh`,
+    `# Exported by ${SKYTOOL_EXPORT_MARK}`,
     `# Vehicle: ${vehicleName}`,
     `mtllib ${cleanName}.mtl`,
     ``,
   ];
-  const mtlLines: string[] = [`# Los Santos Customs 3D Studio Material Library`];
+  const mtlLines: string[] = [`# Material library exported by ${SKYTOOL_EXPORT_MARK}`];
   const seenMaterials = new Set<string>();
 
   let vertexOffset = 1;

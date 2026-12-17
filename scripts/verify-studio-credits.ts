@@ -71,7 +71,7 @@ try {
   await page.getByRole('button', { name: 'Request refund', exact: true }).click(); await expect.poll(() => refundRequests).toBe(1);
   await page.screenshot({ path: path.join(output, 'admin.png') });
   await page.getByRole('button', { name: 'Close Studio Credits', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Livery', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Livery', exact: true })).toBeVisible();
   await expect(page.getByTestId('generate-ai-livery-btn')).toHaveCount(0);
   assert.equal(workRequests, 0);
   await page.getByTestId('studio-credits-button').click(); await page.getByRole('button', { name: 'Buy credits', exact: true }).click();
@@ -80,7 +80,7 @@ try {
   await page.setViewportSize({ width: 850, height: 700 });
   const bounds = await page.getByRole('dialog', { name: 'Studio Credits', exact: true }).boundingBox(); assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 850);
   assert.deepEqual(errors, []);
-  await writeFile(path.join(output, 'report.json'), JSON.stringify({ completed: true, uiFixturesOnly: true, noLivePayments: true, liveryPaused: true, liveryRequests: workRequests, quoteFlow: 'not_run_livery_paused',
+  await writeFile(path.join(output, 'report.json'), JSON.stringify({ completed: true, uiFixturesOnly: true, noLivePayments: true, liveryV1Available: true, liveryRequests: workRequests, quoteFlow: 'not_exercised',
      adminPriceAndPackageSave: true, refundRequest: true, checkoutReturnDoesNotFundWallet: true,
     historyPagination: true, narrowerViewport: true, errors }, null, 2));
   console.log(`Studio Credits browser contract verified: ${output}`);

@@ -1,4 +1,4 @@
-﻿# Specification Quality Checklist: Photoshooting
+# Specification Quality Checklist: Photoshooting
 Created: 2026-10-25. Feature: [spec.md](../spec.md)
 
 - [x] Scope follows header cleanup and real photo workflow.

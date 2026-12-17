@@ -1,4 +1,4 @@
-﻿# Quickstart / acceptance
+# Quickstart / acceptance
 1. npm ci; npm run dev; import actual YFT/YTD.
 2. Open UV draft/AI/properties, enter Photoshooting. One clear photo panel, no old workspace tabs or guides. Close restores editor/draft/layout/camera.
 3. Garage/Dark studio, lighting, full-car views and Detail frame real geometry. Orbit/zoom remain usable.

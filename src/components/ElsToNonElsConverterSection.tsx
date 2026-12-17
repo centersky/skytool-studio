@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Sparkles, Wand2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Crosshair, Sparkles, Wand2, X } from 'lucide-react';
 import {
-  defaultSequencerForSiren,
+  assignElsSirenSlots, defaultSequencerForSiren,
   type ElsExtraCandidate,
+  type ElsExtraPickRequest,
+  type ElsExtraPreview,
   type ElsVcfParsed,
 } from '../utils/elsToNonEls';
 import type { ElsConversionRequestOptions } from '../utils/emergencyLightsClient';
@@ -15,9 +17,13 @@ interface ElsToNonElsConverterSectionProps {
   existingBpm?: number;
   disabled: boolean;
   busy: boolean;
+  active: boolean;
   defaultExpanded: boolean;
+  viewportPick?: ElsExtraPickRequest | null;
+  onViewportPickHandled?: (request: ElsExtraPickRequest) => void;
   onRemoveElsVcf?: () => void;
-  onConvert: (options: ElsConversionRequestOptions, action: 'preview' | 'download') => void;
+  onPreviewExtras?: (extras: ElsExtraPreview[]) => void;
+  onConvert: (options: ElsConversionRequestOptions) => void;
 }
 
 export function ElsToNonElsConverterSection({
@@ -28,8 +34,12 @@ export function ElsToNonElsConverterSection({
   existingBpm,
   disabled,
   busy,
+  active,
   defaultExpanded,
+  viewportPick,
+  onViewportPickHandled,
   onRemoveElsVcf,
+  onPreviewExtras,
   onConvert,
 }: ElsToNonElsConverterSectionProps) {
   const [selectedBones, setSelectedBones] = useState<Record<string, boolean>>({});
@@ -37,6 +47,9 @@ export function ElsToNonElsConverterSection({
   const [sirenSettingId, setSirenSettingId] = useState(existingSirenSettingId || 1337);
   const [bpm, setBpm] = useState(existingBpm || 600);
   const [scaleHide, setScaleHide] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [focusedBone, setFocusedBone] = useState<string | null>(null);
+  const focusedRow = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (existingSirenSettingId && existingSirenSettingId >= 1 && existingSirenSettingId <= 65535) {
@@ -61,23 +74,37 @@ export function ElsToNonElsConverterSection({
     }
     setSelectedBones(nextSelected);
     setBoneColors(nextColors);
+    setFocusedBone(null);
   }, [syncKey]);
 
-  const slotAssignments = useMemo(() => {
-    const used = new Set(existingSirens);
-    const map = new Map<string, number>();
-    let nextSlot = 1;
-    for (const extra of extras) {
-      if (!selectedBones[extra.bone]) continue;
-      while (used.has(nextSlot) && nextSlot <= 20) nextSlot++;
-      if (nextSlot <= 20) {
-        map.set(extra.bone, nextSlot);
-        used.add(nextSlot);
-        nextSlot++;
-      }
-    }
-    return map;
-  }, [extras, selectedBones, existingSirens]);
+  const slotAssignments = useMemo(() => assignElsSirenSlots(extras, existingSirens, selectedBones),
+    [extras, existingSirens, selectedBones]);
+  const tentativeSlot = focusedBone && !selectedBones[focusedBone]
+    ? assignElsSirenSlots(extras, existingSirens, selectedBones, focusedBone).get(focusedBone) : undefined;
+
+  useEffect(() => {
+    if (!active) { setFocusedBone(null); return; }
+    if (!viewportPick) return;
+    setExpanded(true);
+    setFocusedBone(viewportPick.bone);
+    onViewportPickHandled?.(viewportPick);
+  }, [active, viewportPick, onViewportPickHandled]);
+
+  useEffect(() => {
+    if (active && expanded && focusedBone) focusedRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, expanded, focusedBone]);
+
+  useEffect(() => {
+    const preview = active && expanded ? extras
+      .filter(extra => focusedBone ? extra.bone === focusedBone : selectedBones[extra.bone])
+      .map(extra => {
+        const tentative = extra.bone === focusedBone && tentativeSlot !== undefined;
+        return { bone: extra.bone, targetSiren: tentative ? tentativeSlot : slotAssignments.get(extra.bone), tentative };
+      }) : [];
+    onPreviewExtras?.(preview);
+  }, [active, expanded, extras, focusedBone, selectedBones, slotAssignments, tentativeSlot, onPreviewExtras]);
+
+  useEffect(() => () => onPreviewExtras?.([]), [onPreviewExtras]);
 
   const convertedCount = slotAssignments.size;
   const keptCount = extras.length - convertedCount;
@@ -109,7 +136,8 @@ export function ElsToNonElsConverterSection({
 
   return (
     <details
-      open={defaultExpanded}
+      open={expanded}
+      onToggle={event => setExpanded(event.currentTarget.open)}
       data-testid="els-to-nonels-section"
       className="rounded border border-[#4772B3]/60 bg-[#22262E] p-2 space-y-2"
     >
@@ -153,6 +181,7 @@ export function ElsToNonElsConverterSection({
             {extras.map(extra => {
               const checked = Boolean(selectedBones[extra.bone]);
               const targetSlot = slotAssignments.get(extra.bone);
+              const focused = focusedBone === extra.bone;
               const color = boneColors[extra.bone] || '#0000FF';
               const tooltip = [
                 extra.zone ? `Zone: ${extra.zone}` : null,
@@ -163,10 +192,12 @@ export function ElsToNonElsConverterSection({
               return (
                 <div
                   key={extra.bone}
+                  ref={focused ? focusedRow : undefined}
+                  aria-current={focused || undefined}
                   title={tooltip}
                   data-testid={`els-extra-row-${extra.bone.toLowerCase()}`}
                   className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[10px] ${
-                    checked
+                    focused ? 'border-[#FF8800]/75 bg-[#362B20]' : checked
                       ? 'border-[#4772B3]/70 bg-[#283344]'
                       : 'border-[#3A3A3A] bg-[#1E1E1E] text-[#AAAAAA]'
                   }`}
@@ -176,7 +207,10 @@ export function ElsToNonElsConverterSection({
                     aria-label={`Convert ${extra.bone} to Non-ELS siren`}
                     checked={checked}
                     disabled={disabled}
-                    onChange={e => setSelectedBones(prev => ({ ...prev, [extra.bone]: e.target.checked }))}
+                    onChange={e => {
+                      setFocusedBone(null);
+                      setSelectedBones(prev => ({ ...prev, [extra.bone]: e.target.checked }));
+                    }}
                     className="accent-[#4772B3]"
                   />
                   <span className="font-mono font-medium text-[#EEEEEE] shrink-0">{extra.bone}</span>
@@ -191,8 +225,12 @@ export function ElsToNonElsConverterSection({
                     <span className="text-[9px] text-[#9EB8DC] shrink-0">×{extra.meshCount}</span>
                   )}
                   <span className="flex-1 truncate text-right font-mono">
-                    {checked && targetSlot ? (
+                    {targetSlot ? (
                       <span className="text-[#8FC0FF]">→ siren{targetSlot}</span>
+                    ) : focused && tentativeSlot !== undefined ? (
+                      <span className="text-[#FFB35C]" title={`Siren ${tentativeSlot} if this extra is checked for conversion`}>siren{tentativeSlot} if checked</span>
+                    ) : checked || focused ? (
+                      <span className="text-[#FFB35C]" title="All 20 siren slots are occupied">No free slot</span>
                     ) : (
                       <span className="text-[#888888]">Keep extra</span>
                     )}
@@ -206,6 +244,21 @@ export function ElsToNonElsConverterSection({
                       onChange={e => setBoneColors(prev => ({ ...prev, [extra.bone]: e.target.value.toUpperCase() }))}
                       className="w-5 h-5 bg-[#181818] border border-[#555555] rounded cursor-pointer shrink-0"
                     />
+                  )}
+                  {onPreviewExtras && (
+                    <button
+                      type="button"
+                      aria-label={`Locate ${extra.bone} in 3D`}
+                      aria-pressed={focused}
+                      disabled={disabled}
+                      title={focused ? 'Show checked extras' : `Highlight only ${extra.bone}`}
+                      onClick={() => setFocusedBone(focused ? null : extra.bone)}
+                      className={`shrink-0 rounded border p-0.5 disabled:opacity-40 ${focused
+                        ? 'border-[#FF8800]/60 bg-[#FF8800]/15 text-[#FFB35C]'
+                        : 'border-transparent text-[#A6B8CF] hover:border-[#606875] hover:text-white'}`}
+                    >
+                      <Crosshair size={12} />
+                    </button>
                   )}
                 </div>
               );
@@ -263,22 +316,11 @@ export function ElsToNonElsConverterSection({
             type="button"
             data-testid="els-convert-preview"
             disabled={disabled || convertedCount === 0}
-            onClick={() => onConvert(buildOptions(), 'preview')}
+            onClick={() => onConvert(buildOptions())}
             className="flex-1 px-2 py-1.5 rounded bg-[#4772B3] hover:bg-[#5684C4] disabled:opacity-40 text-white font-medium flex items-center justify-center gap-1"
           >
             <Sparkles size={12} />
-            {busy ? 'Converting…' : 'Convert & preview'}
-          </button>
-          <button
-            type="button"
-            data-testid="els-convert-download"
-            disabled={disabled || convertedCount === 0}
-            onClick={() => onConvert(buildOptions(), 'download')}
-            className="px-2 py-1.5 rounded bg-[#3D3D3D] hover:bg-[#4B4B4B] disabled:opacity-40 text-[#EEEEEE] flex items-center justify-center gap-1"
-            title="Download converted Non-ELS YFT + carcols.meta + carvariations.meta ZIP"
-          >
-            <Download size={12} />
-            ZIP
+            {busy ? 'Converting…' : 'Apply Non-ELS conversion'}
           </button>
         </div>
       </div>

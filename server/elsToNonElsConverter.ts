@@ -247,7 +247,7 @@ function discoverGeometriesForScale(
         ? rawBoundsOffset
         : -1;
 
-    const rawBoneIdx = mPos + 0x2c <= systemSize ? view.getUint16(mPos + 0x2a, true) : 0;
+    const rawBoneIdx = mPos + 0x2c <= systemSize ? view.getUint8(mPos + 0x2b) : 0;
     const modelBoneIndex = rawBoneIdx < bonesCount ? rawBoneIdx : 0;
     const localGeoms: ParsedGeomForScale[] = [];
     let valid = true;

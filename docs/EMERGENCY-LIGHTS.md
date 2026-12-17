@@ -1,7 +1,7 @@
 # Emergency Lights
 
-Panel zobrazuje výber svetiel a pôvodných skupín, farbu, Apply, živý náhľad, Flash controls,
-Save/Load configuration, Reset a Export. Chýbajúce a nepodporované systémy sú v Support & detection details;
+Panel zobrazuje výber svetiel a pôvodných skupín, farbu, živý náhľad, Flash controls,
+Save/Load configuration, Reset preview, Apply light changes a Export. Chýbajúce a nepodporované systémy sú v Support & detection details;
 detail konkrétnej väzby je v tooltipe riadku. Zdieľaní používatelia a potvrdenie spoločnej
 zmeny zostávajú dostupné. Kontroly exportu aj konkrétne chyby operácií sú zachované.
 
@@ -10,6 +10,13 @@ YFT, prípadne dodaný hi partner, celý pôvodný YTD a dostupné `carcols.meta
 `carvariations.meta`, `vehicles.meta` alebo ďalšie súvisiace UTF-8 META. Sken sa vykoná
 automaticky po importe; **Rescan** zopakuje analýzu. Nová scéna odstráni predchádzajúce
 metadata, výber aj farebné návrhy.
+
+V karte **Convert** sa zaškrtnuté ELS diely zvýraznia v 3D aj cez kryt rampy. Štítok
+`extra_8 → siren1` spája pôvodné číslo s cieľovým číslom konverzie. Zameriavač pri
+riadku dočasne zobrazí samostatný diel aj bez zaškrtnutia. Štítky sledujú kameru
+a zobrazujú sa na geometrii priradenej k presnej kosti. Neobjavia sa v exporte.
+Klik na ELS svetlo v 3D otvorí kartu **Convert** a posunie zoznam na príslušný riadok.
+Pri nezaškrtnutom diele sa zobrazí číslo, ktoré by dostal po zaškrtnutí.
 
 Vyber svetlo kliknutím v 3D alebo zaškrtni jeho riadok. Shift-klik pridáva ďalší výber.
 Klik na mesh môže prejsť cez priehľadný kryt, nie cez nepriehľadnú karosériu. Svetlá úplne
@@ -31,8 +38,9 @@ META `flashiness/sequencer`, `sequencerBpm` a `multiples` sa čítajú bez zmeny
 Štúdiové časovanie číta 32-bitovú masku od najnižšieho bitu, jeden bit za beat × multiples.
 Ide o označenú interpretáciu pre náhľad, nie o úplný GTA/ELS sequencer: rotácia, direction,
 syncToBpm, shaderové vertex light ID a fotometria hry nie sú emulované. Bez platnej masky
-sa použijú označené striedavé štúdiové pulzy. Farbu namapovanej emisie dodá skutočná
-textúra aj pri dostupnej META; modrá konfigurácia nesmie prekryť červené pixely lampy.
+sa použijú označené striedavé štúdiové pulzy. Namapovaná emisia zachová farbu
+farebných texelov. Neutrálne LED prevezmú farbu nakonfigurovanej Non-ELS sirény
+v náhľade LED aj žiary. Export naďalej používa pôvodné YTD a konfiguráciu META.
 Bez dostupnej mapy zostáva obmedzený konfiguračný náhľad. Nevymýšľa sa červená/modrá
 podľa názvu. Sklenené kryty a karoséria sa
 nepreklasifikujú na emitery. Zdieľaný emitter mesh môže zlúčiť viac aktívnych záznamov.
@@ -42,17 +50,13 @@ Samotné prehrávanie nemení pôvodné archívy ani UV. Explicitné Flash contr
 žiaru/svetlá a obnoví pôvodné materiály v exportnej kópii; OBJ a natívne exporty nepoužívajú
 animované materiály. Začiatočný stav je vždy vypnutý.
 
-**Export light changes** uloží aktualizačný ZIP iba so skutočne zmenenými YFT/YTD/META,
-`emergency-lights-report.json` a návodom `APPLY_LIGHT_UPDATE.txt`. Aplikuje sa do celého
-pôvodného resource; nie je to jeho kompletná náhrada a negeneruje nový fxmanifest.
-Nezmenený YTD/interiér/pneumatiky, pôvodné META, handling a skripty zostávajú v resource.
-Report uvádza `delivery.includedAssets` a `delivery.preservedAssets`. Prázdna/no-op
-aktualizácia sa odmietne. API pole `changedFilesOnly` je voliteľné pre kompatibilitu;
-editor vyžaduje inspection `patchExportVersion: 1`, aby starý server nevrátil úplný balík.
-Menia sa skutočné podporované farebné dáta; nevymýšľa sa chýbajúci YTD ani hi partner. Pred exportom
-treba uložiť/zrušiť UV draft a vyriešiť iné rozpracované farby, polep, geometriu alebo
-materiály. Samostatný Ready-to-Paint export nezahŕňa rozpracované Emergency Lights farby ani flash nastavenia.
-Po uložení možno výsledné súbory znovu importovať ako nový základ ďalšej práce.
+**Apply light changes** overí natívny patch a použije zmenené YFT, YTD alebo META na aktuálnom
+vozidle. **Apply Non-ELS conversion** rovnako uloží konverziu do načítaného vozidla.
+**Export vehicle** zabalí všetky už aplikované zmeny spolu so zdrojovými súbormi vozidla.
+Šípka pri exporte obnoví predchádzajúci stav vozidla v rámci otvoreného projektu.
+Pred aplikovaním dokonči rozpracovaný polep, UV alebo iné úpravy modelu a znovu načítaj
+uložené súbory. Natívny patch sa stále dá používať cez API `changedFilesOnly` s overovacím
+reportom `emergency-lights-report.json`.
 
 ## Čo sa zisťuje a zapisuje
 

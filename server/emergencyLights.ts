@@ -16,6 +16,7 @@ import { selectEmergencyPatchAssets, EMERGENCY_PATCH_INSTRUCTIONS } from './emer
 import { assertEmergencyControlBindings, validateEmergencyControls, EMPTY_EMERGENCY_CONTROLS, type EmergencyControls } from '../src/utils/emergencyConfiguration.ts';
 import { packageFiveMResourceEntries } from '../src/utils/fivemResourcePack.ts';
 import { ensureCompleteFiveMMetaFiles, type VehicleBoundsMeters } from '../src/utils/vehicleMetaGenerator.ts';
+import { convertElsToNonElsRequest } from './elsToNonElsConverter.ts';
 
 import {
   inspectMetaSettingsBuiltin,
@@ -425,6 +426,14 @@ async function load(assets: Asset[], activeModel: string, work: string): Promise
       };
     })
     .sort((a, b) => (Number(a.bone.split('_')[1]) || 0) - (Number(b.bone.split('_')[1]) || 0));
+  const occupiedSirenSlots = new Set(meta.lights.flatMap(light =>
+    light.sirenIndex && light.playback?.sequencer ? [light.sirenIndex] : []));
+  for (const model of report.models.filter(model => vehicleAssetKey(model.file) === vehicleAssetKey(activeModel))) {
+    for (const component of [...model.nativeLayout, ...model.emergencyLights]) for (const bone of component.boneNames) {
+      const slot = /^siren([1-9]|1\d|20)$/i.exec(bone);
+      if (slot) occupiedSirenSlots.add(Number(slot[1]));
+    }
+  }
   const assetFingerprint = hash(JSON.stringify([activeModel, assets.map(a => [a.name, hash(a.bytes)]).sort((a, b) => a[0].localeCompare(b[0]))]));
   const vehicleBoundsMeters: VehicleBoundsMeters | null = hasVehicleBounds
     ? {
@@ -445,7 +454,7 @@ async function load(assets: Asset[], activeModel: string, work: string): Promise
       warnings,
       missingFiles: [...new Set(missingFiles)],
       assetFingerprint,
-      ...(elsExtras.length ? { elsExtras } : {}),
+      ...(elsExtras.length ? { elsExtras, elsOccupiedSirenSlots: [...occupiedSirenSlots].sort((a, b) => a - b) } : {}),
       ...(meta.sirenSettingId ? { sirenSettingId: meta.sirenSettingId } : {}),
       ...(meta.sequencerBpm ? { sequencerBpm: meta.sequencerBpm } : {}),
       shadeMatchingVersion: 1,
@@ -716,6 +725,9 @@ export async function emergencyLightsRequest(input: Uint8Array) {
   } });
   ensure(files['manifest.json']?.length > 0 && files['manifest.json'].length <= 128 * 1024, 'Missing or oversized emergency manifest.');
   const request = JSON.parse(strFromU8(files['manifest.json']));
+  if (request?.action === 'convert-els') {
+    return convertElsToNonElsRequest(input);
+  }
   const isMetaOnly = request.action === 'export' && request.metaOnly === true;
   ensure(request.version === 1 && ['inspect', 'export'].includes(request.action) && typeof request.activeModel === 'string' && Array.isArray(request.files)
     && (isMetaOnly ? request.files.length >= 0 : request.files.length > 0) && request.files.length < 40 && new Set(request.files.map((n: unknown) => typeof n === 'string' ? n.toLowerCase() : null)).size === request.files.length, 'Invalid emergency light request.');

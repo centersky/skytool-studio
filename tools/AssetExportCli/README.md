@@ -1,6 +1,6 @@
 # Native asset export adapter
 
-This is a separate local process. It reads YFTs, writes YTDs and reopens them with CodeWalker.Core. It never writes YFTs. The studio validates the independent reader's UV hashes and material references before returning a ZIP.
+This local process reads YFTs, writes YTDs and reopens both with CodeWalker.Core. The Slovak plate operation appends bounded drawable and shader data to native YFTs and checks the existing vertex and index payloads after reopening. The standard Ready-to-Paint export validates UV hashes and material references.
 
 Run `scripts/setup-asset-export.ps1` from the project root. Generated binaries, restored packages and downloaded sources are local build artifacts. The frontend talks only to the local Express API; .NET does not run in the browser.
 

@@ -10,10 +10,10 @@ Rovnaká pipeline obsluhuje ľubovoľný podporovaný import PC RSC7 vozidla; ne
 2. Pracuj s pôvodnými UV a správnym samplerom materiálu. Polep môžeš meniť cez PNG a vrstvy; úpravy geometrie, UV, shaderových alebo textúrových väzieb vyžadujú režim B.
 3. Vyber textúrové ciele, rozlíšenie šablóny a biele/transparentné pozadie. Každý vybraný cieľ dostane vlastnú šablónu a polep. Ak cieľ nemá načítaný bitmapový zdroj, vytvorí sa základ aktuálnej farby laku s rovnakým rozlíšením 1024 × 1024 ako v náhľade; pred exportom ho skontroluj.
 4. Server nezávisle znovu importuje pôvodný YFT a porovná SHA-256 aktuálnej geometrie, normál, indexov, UV0, UV1 a materiálových referencií s pôvodným modelom. Rozdiel spôsobí chybu bez stiahnutia náhradného pôvodného auta.
-5. CodeWalker.Core otvorí zachované fragmenty a zapisuje iba YTD. Wrapper nikdy nevolá `YftFile.Save()`. Vybrané textúry sa zapíšu pod existujúcimi názvami; ostatné textúry si musia po opätovnom otvorení zachovať payload, rozmery, formát, mipmapy, usage a príznaky.
+5. CodeWalker.Core otvorí zachované fragmenty a zapisuje YTD. Vybrané textúry sa zapíšu pod existujúcimi názvami. Ostatné textúry si po opätovnom otvorení zachovajú payload, rozmery, formát, mipmapy, usage a príznaky. Wrapper nevolá `YftFile.Save()`.
 6. Nezávislá inštancia čítača CodeWalker.Core znovu otvorí výsledné YTD. Referencie shader/sampler/textúra sa porovnajú s importérom. CodeWalkerom dekódované UV kanály a vertexové dáta sa bitovo porovnajú s pôvodnými deklarovanými buffermi. Šablóna obsahuje skutočné UV vybraného cieľa zo všetkých dodaných YFT v páre.
 
-YFT aj hi YFT sa do ZIP-u vložia byte po byte pôvodné. To zachováva aj fragmentové dáta, skeletony, kolízie, okná, extras a všetky pôvodné LOD. Nejde o rekonštrukciu z náhľadových Three.js meshov. Dvojica musí mať zhodný hlavný skeleton; nepodporované alebo nejednoznačné vstupy sa odmietnu.
+YFT aj hi YFT sa do ZIP-u vložia pod pôvodnými názvami so značkou **SKYTOOL** v metadátach hlavného drawable. Ohraničený zápis značky zachováva pôvodné vertex a index buffery, UV, textúry, skeletony, kolízie, okná, extras aj LOD. Export používa skutočné natívne dáta. Dvojica musí mať zhodný hlavný skeleton. Report eviduje hash modelu pred značením aj po ňom.
 
 ZIP obsahuje pôvodné názvy YFT/YTD, `*_template.png`, `*_livery.png`, `validation-report.json` a `README.txt`. PNG polepu je bezstratový pracovný zdroj. YTD obsahuje DXT5/BC3 verziu, preto sa RGB hodnoty môžu mierne líšiť. Report meria RGB/alpha RMSE voči PNG; súradnice a orientácia sa nemenia. Rozmery môžu byť aj nemocniny dvojky, pokiaľ sú násobkami 4 (4 až 4096 px); neprepočítavajú sa automaticky. Alpha-aware mipmapy sa zapisujú iba po poslednú úroveň, ktorej oba rozmery sú násobkami 4 a veľkosť presne zodpovedá legacy RAGE stride. Pre 1892 × 1420 to znamená jednu úroveň; nepíšu sa poškodené nižšie mipy. Ostatné textúry si zachovajú všetky pôvodné mipmapy. Šablóna sa automaticky nezapečie do polepu.
 
@@ -43,7 +43,7 @@ API: `GET /api/vehicle-export/capabilities` rozlišuje `modeA`, podporované `ad
 
 ## Čo je overené
 
-Automaticky sa preveruje natívne otvorenie CodeWalker.Core, zachovanie pôvodných YFT, UV kanály, materiálové referencie, počet zahrnutých trojuholníkov, pôvodné rozmery, mipy, zachovanie nesúvisiacich textúr a dekódovaný polep. `scripts/verify-ready-to-paint.ts` vykoná skutočnú pixelovú zmenu na importe a kontroluje jej polohu aj kompresnú chybu vo výslednom YTD. `scripts/verify-ready-to-paint-browser.ts` preverí import, dialóg a stiahnutý ZIP cez reálne UI.
+Automaticky sa preveruje otvorenie v CodeWalker.Core, značka SKYTOOL, UV kanály, materiálové referencie, počet zahrnutých trojuholníkov, pôvodné rozmery, mipy, zachovanie nesúvisiacich textúr a dekódovaný polep. `scripts/verify-ready-to-paint.ts` vykoná skutočnú pixelovú zmenu na importe a kontroluje jej polohu aj kompresnú chybu vo výslednom YTD. `scripts/verify-ready-to-paint-browser.ts` preverí import, dialóg a stiahnutý ZIP cez reálne UI.
 
 Skutočné testovacie vozidlá: `crafteraf1.yft/.ytd` (UV1, 2048 px, 106 843 trojuholníkov polepu) a `rav4pz.yft/.ytd` (UV0, dva 4096 px ciele: 25 204 a 2 699 trojuholníkov). Originálny samostatný hi partner nebol dodaný: testy si ho nevymýšľajú ani ho nekopírujú z base modelu pod iným názvom. Zostáva potrebné overenie konkrétnych pôvodných dvojíc s rozdielnymi LOD.
 

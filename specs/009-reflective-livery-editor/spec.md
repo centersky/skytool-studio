@@ -1,4 +1,4 @@
-﻿# Reflective Livery Editor
+# Reflective Livery Editor
 Created: 2026-10-30. Status: implementation.
 ## User Scenarios & Testing
 ### US1 (P1): Independent mask

@@ -12,6 +12,7 @@
  */
 
 import { parseStandaloneDdsBuffer } from './liveryUvMapper.ts';
+import { readNativeExportMark, type SKYTOOL_EXPORT_MARK } from './skytoolExportMark.ts';
 import type { NativeUvSource } from './advancedUv.ts';
 import { Inflate, Unzlib } from 'fflate';
 import { shaderTextureUvChannel, type TextureUvBinding } from './vehicleTextureMapping.ts';
@@ -83,6 +84,7 @@ export interface ExtractedRsc7Texture {
 }
 
 export interface Rsc7ParseResult {
+  exportMark?: typeof SKYTOOL_EXPORT_MARK;
   geometryAudit?: { lodGroups: DrawableLodGroup[]; geometries: Rsc7GeometryAuditEntry[] };
   isRsc7: boolean;
   isCfxEncrypted: boolean;
@@ -625,6 +627,7 @@ export async function parseRsc7BinaryArchive(
     bones,
     meshes,
     geometryAudit,
+    exportMark: version === 162 && /\.yft$/i.test(filename) ? readNativeExportMark(decompressed.subarray(0, systemSize)) : undefined,
     textures,
     shaders,
     shaderNames,
@@ -756,6 +759,7 @@ function extractRsc7Shaders(
       let fallbackDiffuseTex: string | undefined;
       let hasDiffuse2Sampler = false;
       let hasPaintUtilitySampler = false;
+      let isSkyPlate = false;
 
       for (let p = 0; p < paramCount; p++) {
         const pPos = paramsOffset + p * 16;
@@ -773,6 +777,7 @@ function extractRsc7Shaders(
           const texOffset = dPtrLow & 0x0fffffff;
           const texName = readTextureNameFromStruct(texOffset);
           if (!texName) continue;
+          if (texName === 'sky_sk_plate_font' && resolvedShaderName === 'vehicle_licenseplate.sps') isSkyPlate = true;
 
           if (/(vehicle_generic_smallspecmap|vehicle_genericmud_car)/i.test(texName)) {
             hasPaintUtilitySampler = true;
@@ -843,7 +848,8 @@ function extractRsc7Shaders(
           (!cleanDiffuse1 || /(glass|window|windscreen)/i.test(cleanDiffuse1)));
 
       const isPaintShader = /^vehicle_(paint|decal)/i.test(resolvedShaderName);
-      const diffuseTextureName = liveryTextureName || cleanDiffuse2 || cleanDiffuse1;
+      // The editor previews the unissued plate. The native vehicle keeps its carplate sampler.
+      const diffuseTextureName = isSkyPlate ? 'sky_sk_plate_editor_bg' : liveryTextureName || cleanDiffuse2 || cleanDiffuse1;
       const textureSampler = colorBindings.find((binding) => binding.texture === diffuseTextureName &&
         (!cleanDiffuse2 || binding.sampler === 'DiffuseSampler2' || binding.sampler === 'DiffuseSampler3' || binding.sampler === 'DiffuseExtraSampler'))?.sampler;
       let textureUvChannel: 0 | 1 = 0;
@@ -1263,7 +1269,7 @@ function extractRsc7Geometries(
     }
 
     const rawModelBoneIdx =
-      mPos + 0x2c <= systemSize ? view.getUint16(mPos + 0x2a, true) : 0;
+      mPos + 0x2c <= systemSize ? view.getUint8(mPos + 0x2b) : 0;
     const modelBoneIndex =
       bones.length > 0 && rawModelBoneIdx < bones.length ? rawModelBoneIdx : 0;
 

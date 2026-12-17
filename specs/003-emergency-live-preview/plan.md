@@ -1,4 +1,4 @@
-﻿# Implementation Plan: Emergency Lights Live Preview
+# Implementation Plan: Emergency Lights Live Preview
 
 React/TypeScript + Three.js, no new dependency. Keep existing Emergency Lights color and
 native export pipelines. App owns ephemeral enabled/mode state; EmergencyLightsPanel adds

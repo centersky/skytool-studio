@@ -1,4 +1,4 @@
-﻿# Data Model
+# Data Model
 PhotoSettings: background garage|studio; light 0.5..1.5; aspect landscape|square|portrait; resolution hd|4k; beacons boolean; beaconStrength 0.5..6. Defaults garage/1/landscape/hd/off/2.
 PhotoCameraRequest: monotonically increasing id; view front-quarter|rear-quarter|front|rear|side|detail.
 PhotoCaptureRequest: id, width/height from validated settings, safe filename.

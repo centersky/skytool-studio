@@ -33,4 +33,6 @@ Set-Content -LiteralPath (Join-Path $localDir 'asset-export-cli/protocol-version
 Set-Content -LiteralPath (Join-Path $localDir 'asset-export-cli/native-uv-layout-version.txt') -Value '1' -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $localDir 'asset-export-cli/emergency-lights-version.txt') -Value '2' -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $localDir 'asset-export-cli/emergency-controls-version.txt') -Value '1' -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $localDir 'asset-export-cli/license-plates-version.txt') -Value '1' -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $localDir 'asset-export-cli/export-mark-version.txt') -Value '1' -Encoding ASCII
 Write-Output 'Ready-to-Paint exporter and bounded native UV inspector are ready. General topology rewriting remains disabled.'

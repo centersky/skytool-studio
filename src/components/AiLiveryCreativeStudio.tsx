@@ -1497,13 +1497,13 @@ export const AiStudioBottomBar: React.FC<AiStudioBottomBarProps> = ({
 interface FiveMExportValidatorCardProps {
   readiness: FiveMExportReadinessReport;
   onTriggerExport: (format: 'glb' | 'obj' | 'yft_xml' | 'ytd_png' | 'dds') => void;
-  onDownloadOriginalYft?: () => void;
+  onDownloadSourceYft?: () => void;
 }
 
 export const FiveMExportValidatorCard: React.FC<FiveMExportValidatorCardProps> = ({
   readiness,
   onTriggerExport,
-  onDownloadOriginalYft,
+  onDownloadSourceYft,
 }) => {
   const isVerified = readiness.status === 'offline_checks_passed';
 
@@ -1600,14 +1600,14 @@ export const FiveMExportValidatorCard: React.FC<FiveMExportValidatorCardProps> =
         </button>
       </div>
 
-      {readiness.hasOriginalYftBinary && onDownloadOriginalYft && (
+      {readiness.hasOriginalYftBinary && onDownloadSourceYft && (
         <button
           type="button"
-          onClick={onDownloadOriginalYft}
+          onClick={onDownloadSourceYft}
           className="w-full py-1 px-2 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-mono text-[10px] flex items-center justify-center gap-1"
         >
           <Download className="w-3 h-3" />
-          Download Preserved Original .YFT Archive (Untouched)
+          Download Source .YFT with SKYTOOL Mark
         </button>
       )}
     </div>

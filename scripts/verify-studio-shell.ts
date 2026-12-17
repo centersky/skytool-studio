@@ -70,7 +70,7 @@ try {
   assert.equal(await exportGlb(), 1, 'Rejected glTF must preserve the current actual model');
   await page.getByTestId('toggle-emergency-lights').click(); await expect(page.getByRole('region', { name: 'Emergency Lights editor' })).toBeVisible();
   await page.getByRole('button', { name: 'Close Emergency Lights', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Livery', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Livery', exact: true })).toBeVisible();
   await expect(page.getByTestId('generate-ai-livery-btn')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Model', exact: true }).click();
   await page.getByRole('tab', { name: 'Output & RAGE Export Properties', exact: true }).click();

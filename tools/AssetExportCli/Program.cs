@@ -4,14 +4,14 @@ using CodeWalker.GameFiles;
 using BCnEncoder.Encoder;
 using BCnEncoder.Shared;
 
-// This process writes YTDs only. It deliberately never calls YftFile.Save().
+// YFT writes are limited to independently reopened, bounded patches. Never call YftFile.Save().
 static class Program
 {
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
     static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     sealed record Update(string Name, string File, int Width, int Height, int Levels);
     sealed record DictionaryJob(string? Input, string Output, Update[] Updates);
-    sealed record Job(string[] Models, DictionaryJob[] Dictionaries, string[]? Inventories = null, string[]? Metadata = null);
+    sealed record Job(string[] Models, DictionaryJob[] Dictionaries, string[]? Inventories = null, string[]? Metadata = null, LicensePlates.Job[]? Plates = null, ExportMark.Job[]? Marks = null);
 
     static object InspectSirenMeta(string file)
     {
@@ -103,7 +103,7 @@ static class Program
             translation = new[] { b.Translation.X, b.Translation.Y, b.Translation.Z },
             rotation = new[] { b.Rotation.X, b.Rotation.Y, b.Rotation.Z, b.Rotation.W }, scale = new[] { b.Scale.X, b.Scale.Y, b.Scale.Z }
         }), Json)));
-        return new { file = Path.GetFileName(file), sha256 = Hash(bytes), skeletonFingerprint, drawables = blocks.OfType<DrawableBase>().Count(),
+        return new { file = Path.GetFileName(file), sha256 = Hash(bytes), drawableName = yft.Fragment.Drawable.Name, skeletonFingerprint, drawables = blocks.OfType<DrawableBase>().Count(),
             geometries = blocks.OfType<DrawableGeometry>().Count(), skeletons = blocks.OfType<Skeleton>().Count(), textureReferences = refs, vertexBuffers = vertices,
             nativeLayout = NativeModelLayout.Describe(blocks, yft.Fragment.Drawable),
             emergencyLights = EmergencyLightLayout.Describe(blocks, yft.Fragment),
@@ -200,7 +200,9 @@ static class Program
             var dictionaries = job.Dictionaries.Select(WriteDictionary).ToArray();
             var inventories = (job.Inventories ?? Array.Empty<string>()).Select(InspectDictionary).ToArray();
             var metaSettings = (job.Metadata ?? Array.Empty<string>()).Select(InspectSirenMeta).ToArray();
-            File.WriteAllText(args[1], JsonSerializer.Serialize(new { protocolVersion = 2, emergencyLightsVersion = 2, emergencyControlsVersion = 1, reader = "CodeWalker.Core", sourceCommit = "485d56bec00262ed7fa472261cce7bbc6202b96e", models, dictionaries, inventories, metaSettings }, Json));
+            var plates = (job.Plates ?? Array.Empty<LicensePlates.Job>()).Select(LicensePlates.Install).ToArray();
+            var marks = (job.Marks ?? Array.Empty<ExportMark.Job>()).Select(ExportMark.Apply).ToArray();
+            File.WriteAllText(args[1], JsonSerializer.Serialize(new { protocolVersion = 2, emergencyLightsVersion = 2, emergencyControlsVersion = 1, licensePlatesVersion = 1, exportMarkVersion = 1, reader = "CodeWalker.Core", sourceCommit = "485d56bec00262ed7fa472261cce7bbc6202b96e", models, dictionaries, inventories, metaSettings, plates, marks }, Json));
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }

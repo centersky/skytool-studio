@@ -10,12 +10,13 @@ export interface ReadyToPaintOptions {
   allowNewDictionary: boolean;
 }
 
-export function ReadyToPaintExportDialog({ targets, assets, activeTarget, editedSurfaceTargets = [], editedUvTargets = [], advancedEditCount = 0, hasEmergencyDrafts = false, metaCount = 0, onExportFullVehicle, onClose, onExport }: {
+export function ReadyToPaintExportDialog({ targets, assets, activeTarget, editedSurfaceTargets = [], editedUvTargets = [], advancedEditCount = 0, hasAppliedVehicleChanges = false, hasPendingPreview = false, metaCount = 0, onExportFullVehicle, onClose, onExport }: {
   targets: PaintableTextureTarget[]; assets: OriginalVehicleAsset[]; activeTarget: string | null;
   editedSurfaceTargets?: string[];
   advancedEditCount?: number;
   editedUvTargets?: string[];
-  hasEmergencyDrafts?: boolean;
+  hasAppliedVehicleChanges?: boolean;
+  hasPendingPreview?: boolean;
   metaCount?: number;
   onExportFullVehicle?: () => void;
   onClose: () => void; onExport: (options: ReadyToPaintOptions, signal: AbortSignal) => Promise<void>;
@@ -49,20 +50,20 @@ export function ReadyToPaintExportDialog({ targets, assets, activeTarget, edited
       </div>
       <div className="p-4 space-y-4 overflow-y-auto min-h-0">
         <label className="block"><input type="radio" checked readOnly /> <strong>{advancedEditCount ? 'Advanced UV — Validated native edits' : 'Mode A — Preserve Existing UVs'}</strong></label>
-        <p className="text-[#AAAAAA]">{advancedEditCount ? `Exports ${advancedEditCount} explicit native UV/material edit(s), modified supplied YFT files, native YTDs, matching templates and validation. Unrelated resource data is preserved.` : 'Exports original YFT files, native YTD dictionaries, livery PNGs, UV templates and an offline validation report.'}</p>
+        <p className="text-[#AAAAAA]">{advancedEditCount ? `Exports ${advancedEditCount} native UV/material edit(s), SKYTOOL-marked YFT files, YTDs, templates and validation.` : 'Exports SKYTOOL-marked YFT files with their authored geometry and UVs, native YTD dictionaries, livery PNGs, templates and validation.'}</p>
         <p className="text-[#AAAAAA]" title={MODE_B_LIMITATION}>General topology changes, new UV attributes and shader cloning remain unsupported.</p>
-        {onExportFullVehicle && hasBase && (hasEmergencyDrafts || metaCount > 0) && (
+        {onExportFullVehicle && hasBase && (
           <div className="bg-[#1F2733] border border-[#4772B3] rounded p-2.5 space-y-2">
             <div className="font-semibold text-white">Complete FiveM Vehicle Resource (YFT + YTD + META)</div>
             <p className="text-[#CCCCCC] text-[11px]">
-              {hasEmergencyDrafts
-                ? 'Active Emergency Light / Non-ELS changes are ready. Export the full FiveM resource ZIP with stream/*.yft, stream/*.ytd, updated *.meta files, and fxmanifest.lua.'
+              {hasAppliedVehicleChanges
+                ? 'Includes the applied license plate and light changes on this vehicle.'
                 : `Bundle all supplied YFT, YTD, and ${metaCount} META file(s) with fxmanifest.lua in a single FiveM resource ZIP.`}
             </p>
             <button
               type="button"
               data-testid="dialog-export-full-vehicle"
-              disabled={busy}
+              disabled={busy || hasPendingPreview}
               onClick={() => { onClose(); onExportFullVehicle(); }}
               className="px-3 py-1.5 rounded bg-[#4772B3] hover:bg-[#5684C4] text-white font-semibold disabled:opacity-40 flex items-center gap-1.5"
             >
@@ -72,7 +73,7 @@ export function ReadyToPaintExportDialog({ targets, assets, activeTarget, edited
           </div>
         )}
         <div className="bg-[#202020] border border-[#3D3D3D] rounded p-2">
-          <div className="text-white mb-1">Original vehicle assets</div>
+          <div className="text-white mb-1">Current vehicle assets</div>
           {assets.length ? assets.map((asset) => <div key={asset.name} className="font-mono text-[11px]">{asset.name}</div>) : <div>Import a native YFT first.</div>}
           {!hasBase && <p className="mt-2 text-amber-300">Import the base .yft. An _hi.yft alone is not a complete vehicle.</p>}
         </div>

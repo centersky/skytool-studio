@@ -2,6 +2,7 @@ import { parseUploadedVehicleBuffer } from '../utils/yftMeshParser.ts';
 import { parseRsc7BinaryArchive, type ExtractedRsc7Texture } from '../utils/rsc7BinaryParser.ts';
 import type { VehicleImportRequest, VehicleImportResponse } from '../utils/vehicleImportClient.ts';
 import { encodeRgbaPngDataUrl } from '../utils/pngEncoding.ts';
+import { buildBodyUvTemplates } from '../utils/bodyUvTemplates.ts';
 
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<VehicleImportRequest>) => void) | null;
@@ -28,6 +29,9 @@ scope.onmessage = async ({ data }) => {
     const result = data.kind === 'vehicle'
       ? await parseUploadedVehicleBuffer(data.filename, data.buffer)
       : await parseRsc7BinaryArchive(data.filename, data.buffer);
+    if ('parts' in result && result.uvLayoutAnalysis && result.extractionMode !== 'HIGH_DETAIL_YFT_RECONSTRUCTION') {
+      result.uvLayoutAnalysis.bodyUvTemplates = buildBodyUvTemplates(result.parts, result.uvLayoutAnalysis);
+    }
     const textures = 'extractedTextures' in result ? result.extractedTextures : result.textures;
     for (let i=0;i<textures.length;i++) {
       scope.postMessage({ type: 'progress', message: `Preparing texture ${i+1}/${textures.length}…` });

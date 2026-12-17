@@ -58,10 +58,13 @@ export function sampleEmergencyEmitterColor(mesh: THREE.Mesh, texture: THREE.Tex
     for (let c = 0; c < 3; c++) { const i = index ? index.getX(region.triangles[t] * 3 + c) : region.triangles[t] * 3 + c; point.add(new THREE.Vector2(uv.getX(i), uv.getY(i))); }
     point.multiplyScalar(1 / 3); texture.transformUv(point);
     const x = Math.min(pixels.width - 1, Math.max(0, Math.floor(point.x * pixels.width))), y = Math.min(pixels.height - 1, Math.max(0, Math.floor(point.y * pixels.height)));
-    const at = (y * pixels.width + x) * 4, r = pixels.data[at], g = pixels.data[at + 1], b = pixels.data[at + 2], brightness = Math.max(r, g, b);
-    if (brightness < 24) continue;
+    const at = (y * pixels.width + x) * 4, r = pixels.data[at], g = pixels.data[at + 1], b = pixels.data[at + 2];
+    const alpha = pixels.data[at + 3], brightness = Math.max(r, g, b);
+    if (alpha <= 16 || brightness < 24) continue;
     const color = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
-    result.r += color.r * brightness; result.g += color.g * brightness; result.b += color.b * brightness; weight += brightness;
+    const contribution = brightness * alpha;
+    result.r += color.r * contribution; result.g += color.g * contribution; result.b += color.b * contribution;
+    weight += contribution;
   }
   return weight ? result.multiplyScalar(1 / weight) : null;
 }

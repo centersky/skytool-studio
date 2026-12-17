@@ -7,6 +7,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_LIVERY_TEXTURE_TRANSFORM } from '../src/utils/liveryUvMapper.ts';
 import { zipSync, strToU8 } from 'fflate';
+import { createCanvas } from '@napi-rs/canvas';
+import type { GenerateContentParameters, GoogleGenAI } from '@google/genai';
+import { generateLiveryStudioConcepts, identifyVehicleFromCaptures, requestLiveryPhotoAnalysis } from '../server/liveryStudioV1.ts';
 
 let server: ChildProcess;
 let baseUrl: string;
@@ -21,7 +24,12 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), HOST: '127.0.0.1', GEMINI_API_KEY: 'MY_GEMINI_API_KEY', STUDIO_CREDITS_ENABLED: 'false' },
+    env: {
+      ...process.env, NODE_ENV: 'production', PORT: String(port), HOST: '127.0.0.1',
+      GEMINI_API_KEY: 'MY_GEMINI_API_KEY', STUDIO_CREDITS_ENABLED: 'false',
+      // These small hand-built RSC7 fixtures exercise the built-in reader and lack a complete CodeWalker drawable.
+      ASSET_EXPORT_CLI: fileURLToPath(new URL('./fixtures/builtin-reader-only/AssetExportCli.dll', import.meta.url)),
+    },
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -55,6 +63,35 @@ async function post(endpoint: string, body: unknown) {
     body: JSON.stringify(body),
   });
 }
+
+test('model mark endpoint rejects unexpected archive entries and non-native vehicles before writing', async () => {
+  const endpoint = '/api/vehicle-export/model-mark';
+  assert.equal((await post(endpoint, { model: 'car.yft' })).status, 400);
+  const send = (entries: Record<string, Uint8Array>) => fetch(baseUrl + endpoint, {
+    method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: Uint8Array.from(zipSync(entries)),
+  });
+  const nonModel = await send({ 'car.ytd': strToU8('fake') });
+  assert.equal(nonModel.status, 422);
+  assert.match((await nonModel.json()).error, /Invalid or oversized SKYTOOL model archive/);
+  const fakeYft = await send({ 'car.yft': strToU8('fake model') });
+  assert.equal(fakeYft.status, 422);
+  assert.match((await fakeYft.json()).error, /PC RSC7 YFT/);
+});
+
+test('license plate API rejects unsafe archives and requires original PC RSC7 assets', async () => {
+  const endpoint = `${baseUrl}/api/license-plates`;
+  const noZip = await post('/api/license-plates', { model: 'car.yft' });
+  assert.equal(noZip.status, 400);
+  const send = (files: Record<string, Uint8Array>) => fetch(endpoint, { method: 'POST',
+    headers: { 'Content-Type': 'application/zip' }, body: Uint8Array.from(zipSync(files)) });
+  const manifest = strToU8(JSON.stringify({ action: 'inspect', model: 'car.yft' }));
+  const unsafe = await send({ 'manifest.json': manifest, '../car.yft': strToU8('RSC7') });
+  assert.equal(unsafe.status, 422);
+  assert.match((await unsafe.json()).error, /Invalid or oversized plate archive/);
+  const badModel = await send({ 'manifest.json': manifest, 'car.yft': strToU8('arbitrary data') });
+  assert.equal(badModel.status, 422);
+  assert.match((await badModel.json()).error, /PC RSC7 YFT/);
+});
 
 test('native export capabilities distinguish bounded UV editing from unavailable general YFT rewriting', async () => {
   const response = await fetch(`${baseUrl}/api/vehicle-export/capabilities`);
@@ -155,7 +192,7 @@ test('Emergency Lights built-in inspector scans YFT + YTD + META and exports val
 
   // DrawableModel at 0x900 with 1 geometry at 0x600 bound to siren1 (bone index 1).
   ptr(0x908, 0x980); yv.setUint16(0x910, 1, true); yv.setUint16(0x912, 1, true);
-  ptr(0x920, 0x990); yv.setUint16(0x92a, 1, true);
+  ptr(0x920, 0x990); yv.setUint8(0x92b, 1);
   ptr(0x980, 0x600); yv.setUint16(0x990, 0, true);
   ptr(0x618, 0x700); ptr(0x638, 0x780);
   yv.setUint32(0x658, 3, true); yv.setUint32(0x65c, 1, true); yv.setUint16(0x660, 3, true); yv.setUint16(0x670, 24, true);
@@ -204,8 +241,8 @@ test('Emergency Lights built-in inspector scans YFT + YTD + META and exports val
     method: 'POST', headers: { 'Content-Type': 'application/zip' },
     body: zipSync({ ...files, 'manifest.json': strToU8(JSON.stringify({ version: 1, action: 'inspect', activeModel: 'patrol.yft', files: Object.keys(files) })) }) as Uint8Array<ArrayBuffer>,
   });
-  assert.equal(inspectRes.status, 200);
   const inspection = await inspectRes.json();
+  assert.equal(inspectRes.status, 200, inspection.error);
   const sirens = inspection.lights.filter((l: { kind: string }) => l.kind === 'siren');
   const nativeLight = inspection.lights.find((l: { kind: string }) => l.kind === 'native');
   const textureLight = inspection.lights.find((l: { kind: string }) => l.kind === 'texture');
@@ -532,7 +569,7 @@ test('POST /api/emergency-lights/convert-els converts selected ELS extras to Non
   // Model 1 at 0x940 -> geom 0x690 (bone 2 = extra_8, shader 1 = generic equipment)
   const buildModel = (mOff: number, gList: number, sMap: number, gOff: number, vbOff: number, ibOff: number, boneIdx: number, shaderIdx: number, vOff: number, iOff: number, xOffset: number) => {
     ptr(mOff + 0x08, gList); yv.setUint16(mOff + 0x10, 1, true); yv.setUint16(mOff + 0x12, 1, true);
-    ptr(mOff + 0x20, sMap); yv.setUint16(mOff + 0x2a, boneIdx, true);
+    ptr(mOff + 0x20, sMap); yv.setUint8(mOff + 0x2b, boneIdx);
     ptr(gList, gOff); yv.setUint16(sMap, shaderIdx, true);
     ptr(gOff + 0x18, vbOff); ptr(gOff + 0x38, ibOff);
     yv.setUint32(gOff + 0x58, 3, true); yv.setUint32(gOff + 0x5c, 1, true); yv.setUint16(gOff + 0x60, 3, true); yv.setUint16(gOff + 0x70, 24, true);
@@ -569,6 +606,7 @@ test('POST /api/emergency-lights/convert-els converts selected ELS extras to Non
   assert.equal(preInspect.status, 200);
   const preJson = await preInspect.json();
   assert.equal(preJson.elsExtras.length, 2);
+  assert.deepEqual(preJson.elsOccupiedSirenSlots, []);
   assert.deepEqual(preJson.elsExtras.map((e: { bone: string; emissive: boolean }) => [e.bone, e.emissive]), [
     ['extra_1', true],
     ['extra_8', false],
@@ -656,6 +694,7 @@ test('POST /api/emergency-lights/convert-els converts selected ELS extras to Non
   assert.equal(siren1.playback.scaleFactor, 100);
   assert.equal(postJson.sirenSettingId, 1337);
   assert.deepEqual(postJson.elsExtras.map((e: { bone: string }) => e.bone), ['extra_8']);
+  assert.deepEqual(postJson.elsOccupiedSirenSlots, [1]);
 
   // 4. Second-pass incremental conversion: convert remaining extra_8 -> siren2 (even changing setting ID 1337 -> 1440)
   //    and verify BOTH siren1 (preserved!) and siren2 (newly converted) survive reopening intact.
@@ -732,6 +771,38 @@ test('POST /api/emergency-lights/convert-els converts selected ELS extras to Non
   assert.match(strFromU8(fullConvertedZip['elsunit/fxmanifest.lua']), /data_file 'HANDLING_FILE' 'handling\.meta'/);
   assert.match(strFromU8(fullConvertedZip['elsunit/fxmanifest.lua']), /data_file 'VEHICLE_METADATA_FILE' 'vehicles\.meta'/);
   assert.match(strFromU8(fullConvertedZip['elsunit/fxmanifest.lua']), /data_file 'CARCOLS_FILE' 'carcols\.meta'/);
+
+  // 6. Compatibility path: action='convert-els' posted through /api/emergency-lights (also via chunked upload)
+  const compatZip = zipSync({
+    'elsunit.yft': yftArchive,
+    'manifest.json': strToU8(JSON.stringify({
+      version: 1,
+      action: 'convert-els',
+      activeModel: 'elsunit.yft',
+      files: ['elsunit.yft'],
+      sirenSettingId: 1441,
+      bpm: 600,
+      scaleFactor: 100,
+      mappings: [{ sourceBone: 'extra_1', targetSiren: 1, color: '#0000FF', sequencer: 0x00aa00aa, intensity: 3.5 }],
+    })),
+  });
+  const initChunk = await fetch(`${baseUrl}/api/upload-chunks/init`, { method: 'POST' });
+  assert.equal(initChunk.status, 200);
+  const { sessionId: elsSessionId } = await initChunk.json();
+  const putChunk = await fetch(`${baseUrl}/api/upload-chunks/${elsSessionId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', 'X-Chunk-Index': '0' },
+    body: compatZip as Uint8Array<ArrayBuffer>,
+  });
+  assert.equal(putChunk.status, 200);
+  const compatRes = await fetch(`${baseUrl}/api/emergency-lights`, {
+    method: 'POST',
+    headers: { 'X-Upload-Session': elsSessionId },
+  });
+  assert.equal(compatRes.status, 200);
+  const compatOut = unzipSync(new Uint8Array(await compatRes.arrayBuffer()));
+  assert.ok(compatOut['elsunit.yft']?.length > 16);
+  assert.ok(compatOut['carcols.meta']?.length > 0);
 });
 
 test('POST /api/emergency-lights/convert-els preserves local Transformations for skinned parented sirens and skips scaling bones with children', async () => {
@@ -815,7 +886,7 @@ test('POST /api/emergency-lights/convert-els preserves local Transformations for
   yv.setUint16(0x842, 3, true);
 
   ptr(0x900 + 0x08, 0x980); yv.setUint16(0x900 + 0x10, 1, true); yv.setUint16(0x900 + 0x12, 1, true);
-  ptr(0x900 + 0x20, 0x990); yv.setUint16(0x900 + 0x2a, 0, true);
+  ptr(0x900 + 0x20, 0x990); yv.setUint8(0x900 + 0x2b, 0);
   ptr(0x980, 0x600); yv.setUint16(0x990, 0, true);
   ptr(0x600 + 0x18, 0x700); ptr(0x600 + 0x38, 0x780);
   yv.setUint32(0x600 + 0x58, 6, true); yv.setUint32(0x600 + 0x5c, 2, true);
@@ -975,4 +1046,261 @@ test('Cloud Run startup binds to 0.0.0.0 by default and serves built dist withou
   }
 });
 
+test('Photo wrap validates the native archive and reports missing provider configuration', async () => {
+  const url = `${baseUrl}/api/livery-studio/photo-wrap`;
+  const archive = (files:Record<string,Uint8Array>) => fetch(url,{
+    method:'POST',headers:{'Content-Type':'application/zip'},body:zipSync(files) as Uint8Array<ArrayBuffer>,
+  });
+  assert.equal((await archive({})).status,422);
+  const canvas=createCanvas(400,280);
+  const body={
+    'manifest.json':strToU8(JSON.stringify({model:'car.yft'})),
+    'car.yft':strToU8('YFT stub'),
+    'car.ytd':strToU8('YTD stub'),
+    'reference-1.jpeg':canvas.toBuffer('image/jpeg',82),
+  };
+  const invalid=await archive({...body,'reference-1.jpeg':strToU8('not an image')});
+  assert.equal(invalid.status,422);
+  assert.match((await invalid.json()).error,/reference photos/i);
+  const noProvider=await archive(body);
+  assert.equal(noProvider.status,503);
+  assert.match((await noProvider.json()).error,/server Gemini API key/i);
+});
 
+test('Livery Studio V1 API validates inputs, identifies vehicles from 3 views, and constrains 3 concepts to verified panels', async () => {
+  const samplePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+  const badIdentify = await post('/api/livery-studio/identify', {
+    frontImage: 'not-a-data-url',
+    sideImage: samplePng,
+    rearImage: samplePng,
+  });
+  assert.equal(badIdentify.status, 400);
+  const fakeImage = await post('/api/livery-studio/identify', {
+    frontImage: 'data:image/png;base64,SGVsbG8=',
+    sideImage: samplePng,
+    rearImage: samplePng,
+  });
+  assert.equal(fakeImage.status, 400);
+
+  const okIdentify = await post('/api/livery-studio/identify', {
+    frontImage: samplePng,
+    sideImage: samplePng,
+    rearImage: samplePng,
+    vehicleFilename: 'kodiaqpz_hi.yft',
+    partNames: ['bodyshell', 'door_dside_f', 'bonnet'],
+  });
+  assert.equal(okIdentify.status, 200);
+  const identified = await okIdentify.json();
+  assert.equal(identified.identity.make, 'Škoda');
+  assert.equal(identified.identity.model, 'Kodiaq');
+  assert.equal(identified.identity.bodyType, 'suv');
+  assert.equal(identified.source, 'heuristic');
+
+  const badConcepts = await post('/api/livery-studio/concepts', {
+    prompt: '   ',
+    vehicle: { make: 'Škoda', model: 'Kodiaq', bodyType: 'suv' },
+    availablePanels: ['hood'],
+    textEligiblePanels: ['hood'],
+  });
+  assert.equal(badConcepts.status, 400);
+
+  const emptyPanels = await post('/api/livery-studio/concepts', {
+    prompt: 'Police patrol livery',
+    vehicle: { make: 'Škoda', model: 'Kodiaq', bodyType: 'suv' },
+    availablePanels: [],
+    textEligiblePanels: [],
+  });
+  assert.equal(emptyPanels.status, 400);
+
+  const reference = createCanvas(32, 32);
+  const referenceContext = reference.getContext('2d');
+  referenceContext.fillStyle = '#2060C0';
+  referenceContext.fillRect(0, 0, 32, 32);
+  const photosWithoutGemini = await post('/api/livery-studio/concepts', {
+    referenceImages: [reference.toDataURL('image/png')],
+    availablePanels: ['hood'],
+    textEligiblePanels: ['hood'],
+  });
+  assert.equal(photosWithoutGemini.status, 200);
+  const localPalette = await photosWithoutGemini.json();
+  assert.equal(localPalette.source, 'photo_palette');
+  assert.equal(localPalette.concepts[0].accentColor, '#2060C0');
+  assert.deepEqual(localPalette.concepts[0].texts, []);
+
+  const okConcepts = await post('/api/livery-studio/concepts', {
+    prompt: 'Modern Slovak police silver livery with blue and yellow diagonal stripes and POLÍCIA lettering',
+    vehicle: { make: 'Škoda', model: 'Kodiaq', bodyType: 'suv' },
+    availablePanels: ['hood'],
+    textEligiblePanels: ['hood'],
+    rejectedPanels: [{ panel: 'left_side', reason: 'Shared UV shell with right_side' }],
+    vehicleFilename: 'kodiaqpz_hi.yft',
+  });
+  assert.equal(okConcepts.status, 200);
+  const conceptPayload = await okConcepts.json();
+  assert.equal(conceptPayload.source, 'deterministic_v1');
+  assert.equal(Array.isArray(conceptPayload.concepts), true);
+  assert.equal(conceptPayload.concepts.length, 3);
+  for (const concept of conceptPayload.concepts) {
+    assert.equal(typeof concept.title, 'string');
+    assert.match(concept.baseColor, /^#[0-9A-F]{6}$/);
+    for (const stripe of concept.stripes) {
+      for (const panel of stripe.panels) {
+        assert.equal(panel, 'hood', `Unexpected unverified stripe panel: ${panel}`);
+      }
+    }
+    for (const text of concept.texts) {
+      assert.equal(text.panel, 'hood', `Unexpected unverified text panel: ${text.panel}`);
+    }
+  }
+});
+
+
+
+test('Livery Studio sends three distinct views to Gemini and recovers from malformed output and provider failure', async () => {
+  const canvas = createCanvas(8, 8);
+  const ctx = canvas.getContext('2d');
+  const capture = (color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  };
+  const views = { frontImage: capture('#aa0000'), sideImage: capture('#00aa00'), rearImage: capture('#0000aa'), vehicleFilename: 'rav4pz.yft' };
+  const calls: GenerateContentParameters[] = [];
+  const photoCalls: Array<{ model: string; input: Array<{ type: string; data?: string }>; store: boolean; generation_config: { thinking_level: string } }> = [];
+  let neonUnavailable = false;
+  let hydrogenUnavailable = false;
+  let reply: unknown = { make: 'Toyota', model: 'RAV4', bodyType: 'crossover', confidence: 'high', notes: 'Recognized the grille.' };
+  const ai = {
+    models: { generateContent: async (request: GenerateContentParameters) => {
+      calls.push(request);
+      if (reply instanceof Error) throw reply;
+      return { text: JSON.stringify(reply) };
+    } },
+    interactions: { create: async (request: typeof photoCalls[number]) => {
+      photoCalls.push(request);
+      if (neonUnavailable && request.model === 'gemini-4-neon') throw Object.assign(new Error('Neon unavailable'), { statusCode: 429 });
+      if (hydrogenUnavailable && request.model === 'gemini-4-hydrogen') throw Object.assign(new Error('Hydrogen unavailable'), { statusCode: 429 });
+      if (reply instanceof Error) throw reply;
+      return { output_text: JSON.stringify(reply) };
+    } },
+  } as unknown as GoogleGenAI;
+
+  const identified = await identifyVehicleFromCaptures(ai, views);
+  assert.equal(identified.source, 'gemini_vision');
+  assert.equal(calls[0].model, 'gemini-4-hydrogen');
+  assert.ok(calls[0].config?.abortSignal instanceof AbortSignal);
+
+  assert.equal(identified.identity.bodyType, 'suv');
+  const content = calls[0].contents as { parts: Array<{ inlineData?: { data: string } }> };
+  assert.deepEqual(content.parts.flatMap((part) => part.inlineData?.data ?? []),
+    [views.frontImage, views.sideImage, views.rearImage].map((image) => image.split(',')[1]));
+
+  reply = null;
+  assert.equal((await identifyVehicleFromCaptures(ai, views)).source, 'heuristic');
+  const unknown = await identifyVehicleFromCaptures(null, { ...views, vehicleFilename: 'police_custom.yft' });
+  assert.equal(unknown.identity.bodyType, 'unknown');
+  assert.equal(unknown.identity.confidence, 'low');
+
+  const request = {
+    prompt: 'Racing livery in #113355 and #FFE100 with "Apex 8"',
+    vehicle: identified.identity,
+    availablePanels: ['roof' as const],
+    textEligiblePanels: ['roof' as const],
+  };
+  reply = { concepts: [0, 1, 2].map((index) => ({
+    id: 'duplicate', title: `AI design ${index}`, stripes: [
+      { id: 'allowed', panels: ['roof', 'left_side'], pattern: 'double' },
+      { id: 'rejected', panels: ['hood'], pattern: 'solid' },
+    ], texts: [{ text: 'Wrong panel', panel: 'left_side' }],
+  })) };
+  const cloud = await generateLiveryStudioConcepts(ai, request);
+  assert.equal(cloud.source, 'gemini');
+  assert.equal(calls.at(-1)?.model, 'gemini-4-hydrogen');
+
+  assert.equal(new Set(cloud.concepts.map(({ id }) => id)).size, 3);
+  assert.ok(cloud.concepts.every((concept) => concept.texts.length === 0 && concept.stripes.length === 1 && concept.stripes[0].panels.join(',') === 'roof'));
+
+  const photoRequest = {
+    ...request, prompt: '', referenceImages: [views.sideImage, views.frontImage], hasEmblem: true,
+  };
+  reply = { concepts: [{
+    title: 'Reconstructed reference',
+    stripes: [{ panels: ['roof', 'left_side'], pattern: 'solid', thicknessNorm: 0.02, endHeightNorm: 0.4 }],
+    texts: [
+      { panel: 'roof', text: 'Emblem', artwork: 'emblem', sizeNorm: 0.04 },
+      { panel: 'left_side', text: 'Wrong panel' },
+    ],
+  }] };
+  const reconstruction = await generateLiveryStudioConcepts(ai, photoRequest);
+  assert.equal(reconstruction.model, 'gemini-4-neon');
+  assert.equal(reconstruction.thinkingLevel, 'high');
+  assert.equal(reconstruction.concepts.length, 1);
+  assert.equal(reconstruction.concepts[0].texts[0].artwork, 'emblem');
+  assert.equal(reconstruction.concepts[0].texts[0].sizeNorm, 0.04);
+  assert.equal(reconstruction.concepts[0].texts.length, 1);
+  assert.equal(reconstruction.concepts[0].stripes[0].thicknessNorm, 0.02);
+  assert.equal(reconstruction.concepts[0].stripes[0].endHeightNorm, 0.4);
+  assert.deepEqual(reconstruction.concepts[0].stripes[0].panels, ['roof']);
+  assert.equal(photoCalls[0].model, 'gemini-4-neon');
+  assert.equal(photoCalls[0].generation_config.thinking_level, 'high');
+  assert.equal(photoCalls[0].store, false);
+  assert.deepEqual(photoCalls[0].input.flatMap((part) => part.data ?? []),
+    photoRequest.referenceImages.map((photo) => photo.split(',')[1]));
+
+  neonUnavailable = true;
+  const alternative = await generateLiveryStudioConcepts(ai, photoRequest);
+  assert.equal(alternative.model, 'gemini-4-hydrogen');
+  assert.equal(alternative.thinkingLevel, 'xhigh');
+  assert.equal(photoCalls.at(-1)?.generation_config.thinking_level, 'xhigh');
+  hydrogenUnavailable = true;
+  const flash = await generateLiveryStudioConcepts(ai, photoRequest);
+  assert.equal(flash.model, 'gemini-3.5-flash-lite');
+  assert.equal(flash.thinkingLevel, 'high');
+  neonUnavailable = false;
+  hydrogenUnavailable = false;
+  let candidates = 0;
+  const verified = await requestLiveryPhotoAnalysis(ai, 'Test', [], {}, undefined, () => ++candidates === 2);
+  assert.equal(verified.model, 'gemini-4-hydrogen');
+  assert.equal(candidates, 2);
+  const controller = new AbortController();
+  const beforeCancel = photoCalls.length;
+  await assert.rejects(() => requestLiveryPhotoAnalysis(ai, 'Test', [], {}, controller.signal, () => {
+    controller.abort();
+    return false;
+  }), { name: 'AbortError' });
+  assert.equal(photoCalls.length, beforeCancel + 1);
+  neonUnavailable = true;
+  hydrogenUnavailable = true;
+  reply = Object.assign(new Error('All providers at quota'), { statusCode: 429 });
+  const palette = await generateLiveryStudioConcepts(ai, photoRequest);
+  assert.equal(palette.source, 'photo_palette');
+  assert.equal(palette.concepts.length, 1);
+  assert.deepEqual(palette.concepts[0].texts, []);
+  assert.ok(palette.concepts[0].stripes.every(stripe => stripe.panels.join(',') === 'roof'));
+  assert.ok(['#A00000', '#00A000'].includes(palette.concepts[0].accentColor));
+  neonUnavailable = false;
+  hydrogenUnavailable = false;
+
+  assert.deepEqual(await generateLiveryStudioConcepts(null, photoRequest), palette);
+  await assert.rejects(() => generateLiveryStudioConcepts(ai, { ...photoRequest, referenceImages: ['https://example.com/photo.png'] }), /base64 PNG/);
+  await assert.rejects(() => generateLiveryStudioConcepts(ai, { ...photoRequest, referenceImages: Array(7).fill(views.frontImage) }), /up to 6/);
+  reply = new Error('Provider unavailable');
+  await assert.rejects(() => generateLiveryStudioConcepts(ai, photoRequest), /could not generate a usable livery/);
+  const fallback = await generateLiveryStudioConcepts(ai, request);
+  assert.equal(fallback.source, 'deterministic_v1');
+  assert.equal(fallback.concepts.length, 3);
+  assert.ok(fallback.concepts.every((concept) => concept.baseColor === '#113355' &&
+    concept.stripes.some((stripe) => stripe.panels.includes('roof')) &&
+    concept.texts.some((text) => text.text === 'Apex 8' && text.panel === 'roof')));
+
+  const named = await generateLiveryStudioConcepts(null, {
+    ...request, prompt: 'Strieborný polep, modré a žlté pruhy a nápis "ZÁCHRANA"',
+    availablePanels: ['left_side', 'right_side'], textEligiblePanels: ['left_side', 'right_side'],
+  });
+  assert.equal(named.concepts[0].baseColor, '#D6D9DE');
+  assert.equal(named.concepts[0].stripes[0].color, '#0052CC');
+  assert.equal(named.concepts[0].stripes[0].secondaryColor, '#FFD21F');
+  assert.deepEqual(named.concepts[0].texts.map((text) => text.text), ['ZÁCHRANA', 'ZÁCHRANA']);
+
+});
